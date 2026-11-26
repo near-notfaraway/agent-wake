@@ -1,0 +1,57 @@
+# Go 编译产物与测试输出
+/agent-wake
+/bin/
+/build/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+coverage*.out
+coverage*.html
+/coverage/
+*.prof
+*.pprof
+
+# 本地 Go workspace
+/go.work
+/go.work.sum
+
+# IDE 本地文件；保留可共享的 VS Code 配置
+.idea/
+.fleet/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+!.vscode/*.code-snippets
+.history/
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100/
+.Trashes/
+.fseventsd/
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Linux
+.directory
+.Trash-*/
+.fuse_hidden*
+.nfs*
