@@ -62,11 +62,13 @@ func acquireLock(dir string) (*os.File, error) {
 	return lockDataDir(dir, "service.lock", true)
 }
 
-// LockLaunch serializes manifest and launchd changes without blocking the foreground service's startup.
+// LockLaunch serializes service registration without blocking foreground startup.
 func LockLaunch(dir string, create bool) (*os.File, error) {
+	// Keep the existing lock filename so older clients still share the lock.
 	return lockDataDir(dir, "launch-agent.lock", create)
 }
 
+// lockDataDir takes an exclusive lock in the private service directory.
 func lockDataDir(dir, name string, create bool) (*os.File, error) {
 	if create {
 		if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -85,7 +87,7 @@ func lockDataDir(dir, name string, create bool) (*os.File, error) {
 		f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			if name != "service.lock" {
-				return nil, &Problem{"conflict", "a LaunchAgent operation already owns this data directory"}
+				return nil, &Problem{"conflict", "a service registration operation already owns this data directory"}
 			}
 			return nil, errConflict
 		}
@@ -94,6 +96,7 @@ func lockDataDir(dir, name string, create bool) (*os.File, error) {
 	return f, nil
 }
 
+// listen replaces a stale socket only when its path is safe to reuse.
 func listen(path string) (*net.UnixListener, error) {
 	if err := checkPrivate(path, os.ModeSocket|0600); err == nil {
 		dialer := net.Dialer{Timeout: time.Second}

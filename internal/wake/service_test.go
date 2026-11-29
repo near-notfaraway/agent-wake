@@ -1,119 +1,73 @@
 package wake
 
 import (
+	"agent-wake/internal/wake/store"
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"agent-wake/internal/agent"
+	"github.com/mattn/go-sqlite3"
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestTick(t *testing.T) {
-	Convey("The first tick after wake misses only through the callback boundary", t, func() {
-		db := testStore(t)
-		defer db.Close()
-		s := &service{db: db}
-		base := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
-		woke := base.Add(time.Minute + 500*time.Millisecond)
-		now := base.Add(2 * time.Minute)
-		cfg := Config{Mode: "repeat", Trigger: Schedule{Type: "schedule", Cron: "* * * * *", Timezone: "UTC"}}
-		recurring, err := createEventAt(db, cfg, base)
-		So(err, ShouldBeNil)
-		cfg.Mode, cfg.Trigger.Cron, cfg.Trigger.At = "once", "", woke
-		before, err := createEventAt(db, cfg, base)
-		So(err, ShouldBeNil)
-		cfg.Trigger.At = woke.Add(time.Nanosecond)
-		after, err := createEventAt(db, cfg, base)
-		So(err, ShouldBeNil)
-		sample := powerSample{native: true}
-		sleep := &schedulePower{last: sample}
-		tick := func(wallNow func() time.Time) error {
-			ctx, cancel := context.WithCancel(context.Background())
-			cancel() // Inspect durable registrations without dispatching an Agent.
-			return s.tick(ctx, func() powerSample { return sample }, wallNow, sleep)
-		}
-		So(tick(func() time.Time {
-			sample = powerSample{native: true, generation: 2, gap: time.Minute, wokeAt: woke}
-			return base.Add(30 * time.Second)
-		}), ShouldBeNil)
-		unchanged, err := getEvent(db, recurring.ID)
-		So(err, ShouldBeNil)
-		So(unchanged.MissedAt, ShouldBeNil)
-		_, err = db.Exec(`CREATE TRIGGER reject_awake_registration BEFORE INSERT ON executions
-			BEGIN SELECT RAISE(ABORT,'awake registration rollback'); END`)
-		So(err, ShouldBeNil)
-		So(tick(func() time.Time { return now }), ShouldNotBeNil)
-		unchanged, err = getEvent(db, recurring.ID)
-		So(err, ShouldBeNil)
-		So(unchanged.MissedAt, ShouldBeNil)
-		So(unchanged.NextAt.Equal(base.Add(time.Minute)), ShouldBeTrue)
-		_, err = db.Exec(`DROP TRIGGER reject_awake_registration`)
-		So(err, ShouldBeNil)
-		So(tick(func() time.Time { return now }), ShouldBeNil)
-		recurring, err = getEvent(db, recurring.ID)
-		So(err, ShouldBeNil)
-		So(recurring.MissedReason, ShouldEqual, "sleep")
-		So(recurring.MissedAt.Equal(base.Add(time.Minute)), ShouldBeTrue)
-		So(recurring.NextAt.Equal(base.Add(3*time.Minute)), ShouldBeTrue)
-		before, err = getEvent(db, before.ID)
-		So(err, ShouldBeNil)
-		So(before.Status, ShouldEqual, "missed")
-		after, err = getEvent(db, after.ID)
-		So(err, ShouldBeNil)
-		So(after.Status, ShouldEqual, "consumed")
-		items, err := listExecutions(db, "")
-		So(err, ShouldBeNil)
-		So(items, ShouldHaveLength, 2)
-		So(items[0].EventID, ShouldEqual, after.ID)
-		So(items[0].ScheduledAt.Equal(woke.Add(time.Nanosecond)), ShouldBeTrue)
-		So(items[1].EventID, ShouldEqual, recurring.ID)
-		So(items[1].ScheduledAt.Equal(now), ShouldBeTrue)
-		So(items[1].RegisteredAt.Equal(now), ShouldBeTrue)
-	})
-}
-
-func TestCreateM4Events(t *testing.T) {
-	Convey("The private management API accepts the approved M4 configurations", t, func() {
-		db := testStore(t)
-		defer db.Close()
-		s := &service{db: db}
-		dir := t.TempDir()
-		for _, trigger := range []string{
-			`{"type":"schedule","cron":"30 1 * * *","timezone":"America/New_York"}`,
-			fmt.Sprintf(`{"type":"file","directory":%q,"glob":"*.txt"}`, dir),
-			`{"type":"webhook","token":"fixture-token"}`,
-			`{"type":"condition","command":"/usr/bin/true"}`,
-			`{"type":"script","command":"/usr/bin/true"}`,
+func TestLogInternalError(t *testing.T) {
+	Convey("Typed causes remain useful without exposing error payloads", t, func() {
+		var output bytes.Buffer
+		original := log.Writer()
+		log.SetOutput(&output)
+		defer log.SetOutput(original)
+		_, exitErr := exec.Command("/bin/sh", "-c", "echo stderr-secret >&2; exit 7").Output()
+		jsonErr := json.Unmarshal([]byte(`{"prompt":"secret",broken}`), new(any))
+		for _, fixture := range []struct {
+			err  error
+			want string
+		}{
+			{fmt.Errorf("prompt-secret: %w", sqlite3.Error{Code: sqlite3.ErrConstraint, ExtendedCode: sqlite3.ErrConstraintTrigger}), "sqlite code=19 extended=1811"},
+			{jsonErr, "invalid_json offset="},
+			{exitErr, "command_exit code=7"},
+			{fmt.Errorf("env-secret: %w", syscall.EACCES), "system errno="},
+			{context.DeadlineExceeded, "deadline_exceeded"},
+			{errors.New("token-secret"), "*errors.errorString"},
 		} {
-			raw := fmt.Sprintf(`{"name":"fixture","mode":"repeat","dedupe_after_finish":true,
-				"agent":"trae","instructions":"Print fixture","work_dir":%q,"trigger":%s,
-				"notification":{"command":"/usr/bin/true"}}`, dir, trigger)
-			w := httptest.NewRecorder()
-			s.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/events", strings.NewReader(raw)))
-			So(w.Code, ShouldEqual, http.StatusOK)
+			output.Reset()
+			logInternalError("fixture operation", fixture.err)
+			So(output.String(), ShouldContainSubstring, fixture.want)
+			So(output.String(), ShouldNotContainSubstring, "secret")
 		}
+		output.Reset()
+		logInternalError("fixture operation", nil)
+		logInternalError("fixture operation", context.Canceled)
+		So(output.String(), ShouldBeEmpty)
 	})
 }
 
-func TestM4WebhookAndNotification(t *testing.T) {
+func TestWebhookAndNotification(t *testing.T) {
 	Convey("Webhook data queues one execution; notification is committed separately with its outcome", t, func() {
 		db := testStore(t)
 		defer db.Close()
-		s := &service{db: db}
+		s := &service{store: db.Store}
 		dir := t.TempDir()
 		create := httptest.NewRecorder()
 		s.ServeHTTP(create, httptest.NewRequest(http.MethodPost, "/events", strings.NewReader(fmt.Sprintf(
 			`{"name":"fixture","mode":"repeat","agent":"trae","instructions":"Fixture","work_dir":%q,
 			 "trigger":{"type":"webhook","token":"fixture-token"},"notification":{"command":"/usr/bin/false"}}`, dir))))
 		So(create.Code, ShouldEqual, 200)
-		var registered struct{ Data event }
+		var registered struct {
+			Data store.Event
+		}
 		So(json.Unmarshal(create.Body.Bytes(), &registered), ShouldBeNil)
 		So(create.Body.String(), ShouldNotContainSubstring, "fixture-token")
 		path := "/v1/hooks/" + registered.Data.ID
@@ -135,33 +89,66 @@ func TestM4WebhookAndNotification(t *testing.T) {
 		So(duplicate.Code, ShouldEqual, 200)
 		So(duplicate.Body.String(), ShouldEqual, accepted.Body.String())
 		now := time.Now()
-		id, err := beginAttempt(db, now, "fixture")
+		id, err := db.BeginAttempt(now, "fixture")
 		So(err, ShouldBeNil)
-		_, err = db.Exec(`CREATE TRIGGER reject_notification BEFORE INSERT ON notifications
+		_, err = db.raw.Exec(`CREATE TRIGGER reject_notification BEFORE INSERT ON notifications
 			BEGIN SELECT RAISE(ABORT,'notification rollback'); END`)
 		So(err, ShouldBeNil)
-		out := result{Status: agent.Completed, Summary: "saved", Artifacts: []string{"fixture.txt"}}
-		So(finishAttempt(db, id, now, out), ShouldNotBeNil)
-		detail, err := getExecution(db, id)
+		out := store.Result{Status: store.StatusCompleted, Summary: "saved", Artifacts: []string{"fixture.txt"}}
+		So(db.FinishAttempt(id, now, out), ShouldNotBeNil)
+		detail, err := db.GetExecution(context.Background(), id)
 		So(err, ShouldBeNil)
 		So(detail.Status, ShouldEqual, "running")
 		So(detail.Attempts[0].FinishedAt, ShouldBeNil)
-		_, err = db.Exec(`DROP TRIGGER reject_notification`)
+		_, err = db.raw.Exec(`DROP TRIGGER reject_notification`)
 		So(err, ShouldBeNil)
-		So(finishAttempt(db, id, now, out), ShouldBeNil)
+		So(db.FinishAttempt(id, now, out), ShouldBeNil)
 		for i := 0; i < 4; i++ {
-			So(sendNotification(context.Background(), db, now.Add(time.Duration(i)*6*time.Minute)), ShouldBeNil)
+			So(sendNotification(context.Background(), db.Store, now.Add(time.Duration(i)*6*time.Minute)), ShouldBeNil)
 		}
 		var count int
 		var status string
-		So(db.QueryRow(`SELECT attempts,status FROM notifications WHERE execution_id=?`, id).Scan(&count, &status), ShouldBeNil)
+		So(db.raw.QueryRow(`SELECT attempts,status FROM notifications WHERE execution_id=?`, id).Scan(&count, &status), ShouldBeNil)
 		So(count, ShouldEqual, 4)
 		So(status, ShouldEqual, "failed")
-		detail, err = getExecution(db, id)
+		detail, err = db.GetExecution(context.Background(), id)
 		So(err, ShouldBeNil)
 		So(detail.Status, ShouldEqual, "completed")
 		So(detail.Attempts, ShouldHaveLength, 1)
-		_, err = beginAttempt(db, now.Add(time.Hour), "fixture")
+		_, err = db.BeginAttempt(now.Add(time.Hour), "fixture")
 		So(err, ShouldEqual, sql.ErrNoRows)
+	})
+}
+
+func TestServe(t *testing.T) {
+	Convey("An isolated canceled service initializes and shuts down with its resources reusable", t, func() {
+		dir := shortDataDir(t) + "/data"
+		runners := Runners{TRAE: agent.TRAE{Path: "/bin/sh"}}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		So(Serve(ctx, dir, runners, 0, nil), ShouldBeNil)
+		So(Serve(ctx, dir, runners, 0, nil), ShouldBeNil)
+		So(Serve(ctx, "relative", runners, 0, nil), ShouldNotBeNil)
+		So(Serve(ctx, dir, Runners{}, 0, nil), ShouldNotBeNil)
+		// Port zero keeps this test isolated; use an occupied loopback port to exercise startup cleanup.
+		listener, err := listenHooks(0)
+		So(err, ShouldBeNil)
+		defer listener.Close()
+		port := listener.Addr().(*net.TCPAddr).Port
+		So(Serve(ctx, dir, runners, port, nil), ShouldNotBeNil)
+		So(Serve(ctx, dir, runners, 0, nil), ShouldBeNil)
+	})
+}
+
+func TestListenHooks(t *testing.T) {
+	Convey("Hooks bind only IPv4 loopback and reject out-of-range ports", t, func() {
+		listener, err := listenHooks(0)
+		So(err, ShouldBeNil)
+		defer listener.Close()
+		So(listener.Addr().(*net.TCPAddr).IP.String(), ShouldEqual, "127.0.0.1")
+		for _, port := range []int{-1, 65536} {
+			_, err := listenHooks(port)
+			So(err, ShouldNotBeNil)
+		}
 	})
 }

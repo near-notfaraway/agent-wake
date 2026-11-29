@@ -11,9 +11,20 @@ import (
 
 func TestCodexRun(t *testing.T) {
 	Convey("Codex distinguishes its event stream from the task result", t, func() {
+		Convey("invalid paths and an already canceled context never start a child", func() {
+			for _, cfg := range []Codex{{Path: "relative"}, {Path: "/bin/false", Home: "relative"}, {Path: t.TempDir() + "/missing"}} {
+				So(cfg.Run(context.Background(), t.TempDir(), "input").Status, ShouldEqual, NeedsUser)
+			}
+			So((Codex{Path: "/bin/false"}).Run(context.Background(), ".", "input").Status, ShouldEqual, NeedsUser)
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			So((Codex{}).Run(ctx, "", "").Status, ShouldEqual, Canceled)
+		})
 		for _, tt := range []struct {
-			name, output, tail string
-			want               Status
+			name   string
+			output string
+			tail   string
+			want   Status
 		}{
 			{"uses final agent message after progress and nonfatal item error",
 				emit(`{"type":"item.completed","item":{"type":"agent_message","text":"working"}}`) +
@@ -52,7 +63,7 @@ func TestCodexRun(t *testing.T) {
 			bin := fixture(t, `
 [ "$#" -eq 5 ]
 [ "$1 $2 $3 $5" = 'exec --json --output-schema -' ]
-[ "$(stat -f %Lp "$4" 2>/dev/null || stat -c %a "$4")" = 600 ]
+[ "$(stat -c %a "$4" 2>/dev/null || stat -f %Lp "$4")" = 600 ]
 test -s "$4"
 printf '%s' "$4" > schema-path
 printf '%s' "$CODEX_HOME" > home
@@ -69,5 +80,29 @@ cat > prompt
 			}
 			assertSchemaRemoved(t, dir)
 		})
+	})
+}
+
+func TestCodexUserError(t *testing.T) {
+	Convey("Only pinned HTTP access errors need user intervention", t, func() {
+		So(codexUserError("unexpected status 401 Unauthorized: denied"), ShouldBeTrue)
+		So(codexUserError("unexpected status 403 Forbidden: denied"), ShouldBeTrue)
+		So(codexUserError("prose unexpected status 401 Unauthorized: denied"), ShouldBeFalse)
+		So(codexUserError("unexpected status 500 Internal Server Error:"), ShouldBeFalse)
+	})
+}
+
+func TestCodexStderrNeedsUser(t *testing.T) {
+	Convey("Trusted-directory and readonly initialization errors are actionable", t, func() {
+		for _, line := range []string{
+			"Error: Permission denied (os error 13)",
+			"Not inside a trusted directory and --skip-git-repo-check was not specified.",
+			"Error: failed to initialize in-process app-server client: attempt to write a readonly database",
+			"Error: failed to initialize in-process app-server client: Permission denied (os error 13)",
+		} {
+			So(codexStderrNeedsUser(" \n"+line+"\n"), ShouldBeTrue)
+		}
+		So(codexStderrNeedsUser("attempt to write a readonly database"), ShouldBeFalse)
+		So(codexStderrNeedsUser("Error: failed to initialize in-process app-server client: timeout"), ShouldBeFalse)
 	})
 }

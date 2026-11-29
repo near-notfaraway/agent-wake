@@ -1,10 +1,10 @@
 # agent-wake
 
-`agent-wake` 在 macOS 本地按时间、文件变化、Webhook、条件或脚本启动 TRAE、Codex 或 Claude Code，保存执行结果，并可通知或安排后续跟进。
+`agent-wake` 在本地按时间、文件变化、Webhook、条件或脚本启动 TRAE、Codex 或 Claude Code，保存执行结果，并可通知或安排后续跟进。
 
 ## 构建、安装与启动
 
-构建需要 Go 1.26、`make` 和 C 编译器（macOS 可运行 `xcode-select --install` 安装命令行工具）。以下命令会为 SQLite 启用 CGO：
+构建需要 Go 1.26、`make` 和 C 编译器。macOS 可运行 `xcode-select --install` 安装命令行工具；Ubuntu 可安装 `build-essential`，精简的 Linux 环境还需提供 `tzdata` 才能使用 IANA 时区。以下命令会为 SQLite 启用 CGO：
 
 ```sh
 make build    # 在仓库根目录生成 ./agent-wake
@@ -19,9 +19,10 @@ make install  # 直接编译并安装，无需先运行 make build
 
 ```sh
 ./agent-wake --data-dir "$DATA_DIR" service start \
-  --trae-bin "$TRAE_BIN" --trae-home "$TRAE_HOME_DIR" \
-  --trae-arg=--sandbox --trae-arg=read-only --trae-arg=--ephemeral
+  --trae-bin "$TRAE_BIN"
 ```
+
+如果 TRAE 已能在终端正常执行，使用同一个可执行文件，并省略 `--trae-home` 和额外的 `--trae-arg`，沿用已有配置、登录状态、权限和会话保存设置。只有需要独立的 TRAE 配置目录时才设置 `--trae-home`；排查后台调用时，应保持终端与服务的目录、参数和执行期限一致。
 
 `service start` 和 `service foreground` 至少指定一个 Agent，可组合使用。原来只配置 TRAE 的启动方式不变。各 `--*-bin` 必须指向绝对路径下的可执行文件，可选目录也必须使用绝对路径：
 
@@ -33,7 +34,11 @@ make install  # 直接编译并安装，无需先运行 make build
 
 目录选项只传给对应的子进程；省略时沿用该 CLI 的环境。Codex 的模型、沙箱和其他设置在 `CODEX_HOME/config.toml` 中管理；Claude Code 的设置在 `CLAUDE_CONFIG_DIR/settings.json` 中管理，macOS 登录可能使用与配置目录关联的钥匙串条目。目录选项不会清除进程继承的凭证、项目设置或托管策略。只在信任的本地目录运行；Codex 仍执行原生工作目录信任检查。Codex 和 Claude Code 不提供透传参数，非交互和结构化输出参数由适配器固定，不替 CLI 批准权限或登录。
 
-`service start` 注册当前用户的 LaunchAgent。查询状态用 `service status`，停止用 `service stop`。这三个命令应使用相同的 `--data-dir`；如果指定了 `--launch-agent-dir`，也要保持一致。需要在终端里前台运行时，将 `service start` 换成 `service foreground`，用 `Ctrl+C` 或 `SIGTERM` 停止。CLI 通过私有 Unix socket 与服务通信。
+`service start` 在 macOS 注册当前用户的 LaunchAgent，在 Linux 注册并启用当前用户的 systemd 服务。查询状态用 `service status`，停用并移除注册用 `service stop`。三个命令应使用相同的 `--data-dir`。macOS 如果指定了 `--launch-agent-dir`，也要保持一致。修改启动参数前先停止，再用新参数启动。
+
+Linux 需要运行中的 systemd 用户管理器，unit 文件保存在 `~/.config/systemd/user`（设置 `XDG_CONFIG_HOME` 时使用其下的 `systemd/user`）。服务使用用户管理器的环境；请先确认同一用户能运行对应的 Agent CLI。如果需要在开机后未登录时运行或登出后继续运行，由管理员为该用户配置 `loginctl enable-linger`。可用 `journalctl --user -u <target>` 查看日志，`target` 由 `service status` 返回。
+
+没有 systemd 用户管理器或需要在终端调试时，将 `service start` 换成 `service foreground`，用 `Ctrl+C` 或 `SIGTERM` 停止。CLI 通过私有 Unix socket 与服务通信。
 
 如需 Webhook，在启动时添加 `--webhook-port=<端口>`。默认不监听 TCP；启用后只监听 `127.0.0.1`，管理命令仍不能通过 TCP 访问。
 
@@ -90,7 +95,9 @@ make install  # 直接编译并安装，无需先运行 make build
 
 Webhook 和脚本只接受 `{"source_id":"ready-1","context":{"label":"ready"}}`：`source_id` 是非空标识，`context` 是可选的 JSON 对象，总大小不超过 64 KiB。不能通过输入设置命令、Agent 参数或任务指令。Webhook 新登记返回 `202`，去重返回 `200`，均携带 `data.execution_id`。请求无效、令牌不符、事件不存在、超限分别返回 `400`、`401`、`404`、`413`；暂停或配置版本冲突返回 `409`，无法提交时返回 `503`。
 
-条件和脚本在事件的 `work_dir` 下直接运行本地配置的绝对路径，不经 shell 拼接。服务启动或规则生效后开始检查，之后默认每 300 秒检查一次，每次最多 30 秒；可设置 `interval_seconds` 和 `timeout_seconds`。只配置你信任的程序。触发上下文会作为数据传给 Agent，但提示文字不能代替 Agent 自身的权限约束。
+条件和脚本在事件的 `work_dir` 下直接运行本地配置的绝对路径，不经 shell 拼接。服务启动或规则生效后开始检查，之后默认每 300 秒检查一次，每次最多 30 秒；可设置 `interval_seconds` 和 `timeout_seconds`。条件与脚本检查共用 4 个并发槽，槽满时等待后续轮询，检查完成后再计算下次检查时间。只配置你信任的程序。触发上下文会作为数据传给 Agent，但提示文字不能代替 Agent 自身的权限约束。
+
+修改条件事件的工作目录、触发类型、命令或参数后会重新建立条件基线；只改指令或轮询间隔时保留基线。
 
 ## 通知与跟进
 
@@ -102,12 +109,37 @@ Webhook 和脚本只接受 `{"source_id":"ready-1","context":{"label":"ready"}}`
 
 ## 排队、停止与恢复
 
-所有 Agent 共用两个执行槽；槽满时，到期任务仍会登记并排队。服务停机、macOS 睡眠或事件暂停时错过的日程只记历史，不补跑。一次性任务会标记为 `missed`，周期任务等待下一次正常时刻。已登记的执行和重试不受此限制。执行详情包含登记时的配置、触发上下文、每次尝试和结果。
+所有 Agent 共用两个执行槽；槽满时，到期任务仍会登记并排队。服务停机、系统睡眠或事件暂停时错过的日程只记历史，不补跑。一次性任务会标记为 `missed`，周期任务等待下一次正常时刻。已登记的执行和重试不受此限制。执行详情包含登记时的配置、触发上下文、每次尝试和结果。
+
+Linux 以恢复后的第一次稳定采样作为睡眠结束边界，紧贴唤醒时刻的任务也可能被记为错过。如果内核既没有在时钟中累计挂起时间，也没有提供可读的成功挂起计数，服务无法识别这次睡眠。
 
 修改、暂停或取消事件只影响后续触发。要停止已经登记的执行，使用 `execution stop`。如果任务正在运行，服务会等直接子进程退出，再记录取消并释放执行槽。停止执行或关闭服务都不会撤销已经产生的外部影响。
 
 退出码 0 或进度消息都不能单独证明任务完成。服务会检查 CLI 的终态，再读取结构化任务结果。无法确认结果时记为 `unknown`；可识别的登录或权限问题进入 `needs_user`；超时按失败处理。
 
-服务异常退出后，只有确认旧进程已退出，才会再次尝试。无法确认时，执行显示为 `unknown`，带有 `exit_unverified` 标记，并占用一个执行槽。如果你已独立核实旧子进程退出，可以用 `execution continue <id> --confirm-exited` 重新尝试，或用 `execution stop <id> --confirm-exited` 结束记录；两个命令都不会向旧进程发信号。如果能确认旧进程属于上一次 macOS 开机，服务可以按原重试策略自动恢复。
+服务异常退出后，只有确认旧进程已退出，才会再次尝试。无法确认时，执行显示为 `unknown`，带有 `exit_unverified` 标记，并占用一个执行槽。如果你已独立核实旧子进程退出，可以用 `execution continue <id> --confirm-exited` 重新尝试，或用 `execution stop <id> --confirm-exited` 结束记录；两个命令都不会向旧进程发信号。macOS 和 Linux 都能通过开机标识确认旧进程是否属于上一次开机，再按原重试策略自动恢复。任一开机标识不可读时，仍需人工确认。
 
-升级前先停止服务并备份专用目录中的数据库。当前版本会把旧库迁移到 SQLite schema 3；回退到旧版本时，应同时恢复升级前的数据库备份。
+项目尚处于早期使用阶段，不提供数据库迁移。新库直接创建当前完整表结构（SQLite schema 4），同版本数据库可直接重用。遇到不支持的旧库时，先停止服务，移走或删除专用目录中的 `wake.db`，再启动服务重建；原有事件和执行历史不会保留，需要重新登记。
+
+## 开发验证
+
+测试使用 Mockey，需要关闭内联及优化：
+
+```sh
+go test -gcflags="all=-l -N" ./...
+```
+
+在隔离的 Linux 用户会话中，可运行 systemd 集成测试。它会注册临时实例，验证后停止并移除：
+
+```sh
+make build
+AGENT_WAKE_SYSTEMD_BIN="$PWD/agent-wake" \
+  go test -count=1 -gcflags="all=-l -N" -run '^TestSystemdLifecycle$' ./cmd/agent-wake
+```
+
+当前 macOS / Go 1.26.0 环境运行竞态测试时，需保留 Go 运行时的默认编译参数，避免运行时在测试开始前发生 SIGSEGV：
+
+```sh
+go test -count=1 -race -gcflags="all=-l -N" \
+  -gcflags="runtime/...=" -gcflags="internal/runtime/...=" ./...
+```

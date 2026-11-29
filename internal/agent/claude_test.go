@@ -17,9 +17,20 @@ const claudeResult = `{"type":"result","subtype":"success","is_error":false,"str
 
 func TestClaudeRun(t *testing.T) {
 	Convey("Claude accepts only a clean native success and structured_output", t, func() {
+		Convey("invalid setup and canceled contexts never run", func() {
+			for _, cfg := range []Claude{{Path: "relative"}, {Path: "/bin/false", ConfigDir: "relative"}, {Path: t.TempDir() + "/missing"}} {
+				So(cfg.Run(context.Background(), t.TempDir(), "input").Status, ShouldEqual, NeedsUser)
+			}
+			So((Claude{Path: "/bin/false"}).Run(context.Background(), ".", "input").Status, ShouldEqual, NeedsUser)
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			So((Claude{}).Run(ctx, "", "").Status, ShouldEqual, Canceled)
+		})
 		for _, tt := range []struct {
-			name, output, tail string
-			want               Status
+			name   string
+			output string
+			tail   string
+			want   Status
 		}{
 			{"progress then result", emit(`{"type":"assistant","message":{"content":[{"type":"text","text":"working"}]}}`) + emit(claudeResult), "", Completed},
 			{"structured task failure", emit(`{"type":"result","subtype":"success","is_error":false,"structured_output":{"status":"failed","summary":"fixture failed","artifacts":[]}}`), "", Failed},
@@ -33,6 +44,11 @@ func TestClaudeRun(t *testing.T) {
 			{"native error subtype", emit(`{"type":"result","subtype":"error_during_execution","is_error":true}`), "", Failed},
 			{"permission denial with no task result", emit(`{"type":"result","subtype":"success","is_error":false,"permission_denials":[{"tool_name":"Read"}]}`), "", NeedsUser},
 			{"nonzero exit overrides successful result", emit(claudeResult), "exit 1", Failed},
+			{"unrecognized native subtype", emit(`{"type":"result","subtype":"future_error","is_error":true}`), "", Unknown},
+			{"permission denial with native failure", emit(`{"type":"result","subtype":"error_during_execution","is_error":true,"permission_denials":[{}]}`), "", NeedsUser},
+			{"permission denial with nonzero native success", emit(`{"type":"result","subtype":"success","is_error":false,"structured_output":{"status":"completed","summary":"ok","artifacts":[]},"permission_denials":[{}]}`), "exit 1", NeedsUser},
+			{"permission error on stderr", "", `printf '%s\n' 'Error: Permission denied (os error 13)' >&2; exit 1`, NeedsUser},
+			{"unexpected signal", emit(claudeResult), "kill -TERM $$", Unknown},
 		} {
 			Convey(tt.name, func() {
 				got := (Claude{Path: fixture(t, tt.output+tt.tail+"\n")}).Run(context.Background(), t.TempDir(), "fixture")

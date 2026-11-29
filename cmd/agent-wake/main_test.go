@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	. "github.com/bytedance/mockey"
 	. "github.com/smartystreets/goconvey/convey"
 )
 
@@ -29,40 +30,42 @@ func TestCLIProcess(t *testing.T) {
 	}
 }
 
-func TestCLIHelp(t *testing.T) {
-	Convey("Help works without a configured or running service", t, func() {
-		bin, err := os.Executable()
-		So(err, ShouldBeNil)
+func TestMainOutput(t *testing.T) {
+	PatchConvey("The entrypoint renders plain help or JSON as requested", t, func() {
 		for _, tc := range []struct {
 			args []string
+			out  any
 			want string
 		}{
-			{nil, "event"},
-			{[]string{"--help"}, "--data-dir"},
-			{[]string{"-h"}, "execution"},
-			{[]string{"help", "service"}, "foreground"},
-			{[]string{"event", "--help"}, "create|update"},
-			{[]string{"--data-dir", "relative", "service", "start", "--help"}, "--codex-bin"},
-			{[]string{"event", "update", "evt", "-h"}, "--file"},
-			{[]string{"execution", "stop", "--help"}, "--confirm-exited"},
+			{[]string{"help"}, helpOutput{Usage: "Usage: fixture\n"}, "Usage: fixture\n"},
+			{[]string{"--json", "help"}, helpOutput{Usage: "Usage: fixture\n"}, `{"data":{"usage":"Usage: fixture\n"}}` + "\n"},
+			{[]string{"--json"}, nil, `{"data":{}}` + "\n"},
+			{nil, nil, ""},
 		} {
-			out, err := exec.Command(bin, append([]string{"-test.run=^TestCLIProcess$", "--"}, tc.args...)...).CombinedOutput()
-			So(err, ShouldBeNil)
-			So(string(out), ShouldStartWith, "Usage:")
-			So(string(out), ShouldContainSubstring, tc.want)
+			PatchConvey(fmt.Sprintf("%v / %v", tc.args, tc.out), func() {
+				Mock(run).Return(tc.out, nil).Build()
+				read, write, err := os.Pipe()
+				So(err, ShouldBeNil)
+				defer read.Close()
+				oldArgs, oldOut := os.Args, os.Stdout
+				os.Args = append([]string{"agent-wake"}, tc.args...)
+				os.Stdout = write
+				defer func() { os.Args, os.Stdout = oldArgs, oldOut; _ = write.Close() }()
+				main()
+				So(write.Close(), ShouldBeNil)
+				raw, err := io.ReadAll(read)
+				So(err, ShouldBeNil)
+				So(string(raw), ShouldEqual, tc.want)
+			})
 		}
-
-		out, err := exec.Command(bin, "-test.run=^TestCLIProcess$", "--", "event", "create", "--help", "--json").Output()
-		So(err, ShouldBeNil)
-		var envelope struct{ Data struct{ Usage string } }
-		So(json.Unmarshal(out, &envelope), ShouldBeNil)
-		So(envelope.Data.Usage, ShouldStartWith, "Usage:")
-		So(envelope.Data.Usage, ShouldContainSubstring, "--file")
-
-		out, err = exec.Command(bin, "-test.run=^TestCLIProcess$", "--", "--data-dir", "/tmp/aw-help", "event", "create", "--file", "--help", "--json").Output()
-		So(err, ShouldNotBeNil)
-		So(string(out), ShouldContainSubstring, `"code":"invalid_argument"`)
 	})
+}
+
+type reply struct {
+	Data  json.RawMessage `json:"data"`
+	Error *struct {
+		Code string `json:"code"`
+	} `json:"error"`
 }
 
 type fixture struct {
@@ -144,13 +147,6 @@ func (f fixture) command(args ...string) *exec.Cmd {
 	cmd := exec.Command(bin, append([]string{"-test.run=^TestCLIProcess$", "--"}, args...)...)
 	cmd.Env = append(cmd.Environ(), "GORACE="+strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0"))
 	return cmd
-}
-
-type reply struct {
-	Data  json.RawMessage `json:"data"`
-	Error *struct {
-		Code string `json:"code"`
-	} `json:"error"`
 }
 
 func (f fixture) call(input string, args ...string) (reply, error) {
@@ -361,8 +357,13 @@ printf '%s\n' '{"type":"error","message":"stream disconnected before completion"
 	var detail struct {
 		Status   string
 		RetryAt  *time.Time `json:"retry_at"`
-		Attempts []struct{ Status string }
-		Result   struct{ Status, Summary string }
+		Attempts []struct {
+			Status string
+		}
+		Result struct {
+			Status  string
+			Summary string
+		}
 	}
 	if err := json.Unmarshal(raw, &detail); err != nil {
 		t.Fatal(err)
@@ -521,7 +522,7 @@ func TestCreateRejectsUnsupportedAndNull(t *testing.T) {
 	f.rejected("not_found", "", "execution", "get", "missing")
 }
 
-func TestM4ForegroundWebhook(t *testing.T) {
+func TestForegroundWebhook(t *testing.T) {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -586,7 +587,7 @@ func TestM4ForegroundWebhook(t *testing.T) {
 	}
 }
 
-func TestM3RetryAcrossRestart(t *testing.T) {
+func TestRetryAcrossRestart(t *testing.T) {
 	f := newFixture(t)
 	stop := f.start()
 	at := time.Now().Add(650 * time.Millisecond)
@@ -610,7 +611,7 @@ func TestM3RetryAcrossRestart(t *testing.T) {
 	}
 }
 
-func TestM3Management(t *testing.T) {
+func TestExecutionManagement(t *testing.T) {
 	f := newFixture(t)
 	f.start()
 	at := time.Now().Add(2 * time.Second)
@@ -801,8 +802,10 @@ func TestRealOnceSchedule(t *testing.T) {
 			FinishedAt *time.Time `json:"finished_at"`
 		}
 		Result struct {
-			Status, Reason, Summary string
-			Artifacts               []string
+			Status    string
+			Reason    string
+			Summary   string
+			Artifacts []string
 		}
 	}
 	saved := f.ok("", "execution", "get", id)

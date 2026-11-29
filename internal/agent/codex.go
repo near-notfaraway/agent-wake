@@ -8,11 +8,13 @@ import (
 	"strings"
 )
 
+// Codex configures the Codex CLI adapter.
 type Codex struct {
-	Path string
-	Home string
+	Path string // Absolute path to the CLI executable.
+	Home string // Optional override for CODEX_HOME.
 }
 
+// Run invokes Codex and verifies the result from its terminal stream events.
 func (c Codex) Run(ctx context.Context, workdir, prompt string) Outcome {
 	if out, stopped := interruption(ctx); stopped {
 		return out

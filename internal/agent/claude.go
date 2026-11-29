@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 )
 
+// Claude configures the Claude Code CLI adapter.
 type Claude struct {
-	Path      string
-	ConfigDir string
+	Path      string // Absolute path to the CLI executable.
+	ConfigDir string // Optional override for CLAUDE_CONFIG_DIR.
 }
 
+// Run invokes Claude Code and verifies its terminal result.
 func (c Claude) Run(ctx context.Context, workdir, prompt string) Outcome {
 	if out, stopped := interruption(ctx); stopped {
 		return out

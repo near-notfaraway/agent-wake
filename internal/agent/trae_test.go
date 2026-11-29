@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	. "github.com/smartystreets/goconvey/convey"
 )
 
 const (
@@ -28,14 +30,24 @@ func fixture(t *testing.T, script string) string {
 
 func emit(line string) string { return "printf '%s\\n' '" + line + "'\n" }
 
-func TestTRAEInvocation(t *testing.T) {
+func TestTRAERun(t *testing.T) {
+	Convey("TRAE runs a configured attempt and classifies its outcome", t, func() {
+		Convey("Passes options and the prompt without rewriting them", func() { checkTRAEInvocation(t) })
+		Convey("Classifies terminal events and structured results", func() { checkTRAEResults(t) })
+		Convey("Rejects truncated output", func() { checkTRAERejectsTruncatedOutput(t) })
+		Convey("Rejects invalid configuration", func() { checkTRAEInvalidConfig(t) })
+		Convey("Waits for interrupted processes to exit", func() { checkTRAEInterruptionWaits(t) })
+	})
+}
+
+func checkTRAEInvocation(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("TRAE_HOME", t.TempDir())
 	bin := fixture(t, `
 [ "$#" -eq 8 ]
 [ "$1 $2 $3 $4 $5 $6 $8" = 'exec --json --sandbox read-only --ephemeral --output-schema -' ]
 [ "$PWD" = "$TRAE_HOME/work" ]
-[ "$(stat -f %Lp "$7" 2>/dev/null || stat -c %a "$7")" = 600 ]
+[ "$(stat -c %a "$7" 2>/dev/null || stat -f %Lp "$7")" = 600 ]
 test -s "$7"
 printf '%s' "$7" > schema-path
 cat > received
@@ -67,13 +79,15 @@ func assertSchemaRemoved(t *testing.T, workdir string) {
 	}
 }
 
-func TestTRAEResults(t *testing.T) {
+func checkTRAEResults(t *testing.T) {
 	message := func(result string) string {
 		return `{"type":"item.completed","item":{"type":"agent_message","text":` + strconv.Quote(result) + `}}`
 	}
 	tests := []struct {
-		name, output, end string
-		want              Status
+		name   string
+		output string
+		end    string
+		want   Status
 	}{
 		{"business failure", emit(message(`{"status":"failed","summary":"fixture","artifacts":[]}`)) + emit(done), "", Failed},
 		{"needs user", emit(message(`{"status":"needs_user","summary":"fixture","artifacts":[]}`)) + emit(done), "", NeedsUser},
@@ -112,14 +126,14 @@ func TestTRAEResults(t *testing.T) {
 	}
 }
 
-func TestTRAERejectsTruncatedOutput(t *testing.T) {
+func checkTRAERejectsTruncatedOutput(t *testing.T) {
 	bin := fixture(t, emit(okMessage)+emit(done)+`dd if=/dev/zero bs=1048576 count=9 2>/dev/null | tr '\000' ' '`)
 	if got := (TRAE{Path: bin}).Run(context.Background(), t.TempDir(), "prompt"); got.Status != Unknown {
 		t.Fatalf("oversize output: status = %s, want unknown", got.Status)
 	}
 }
 
-func TestTRAEInvalidConfig(t *testing.T) {
+func checkTRAEInvalidConfig(t *testing.T) {
 	dir := t.TempDir()
 	for _, cfg := range []TRAE{
 		{Path: "traecli"}, {Path: filepath.Join(dir, "missing")},
@@ -134,7 +148,7 @@ func TestTRAEInvalidConfig(t *testing.T) {
 	}
 }
 
-func TestTRAEInterruptionWaits(t *testing.T) {
+func checkTRAEInterruptionWaits(t *testing.T) {
 	for _, deadline := range []bool{false, true} {
 		name, want := "cancel", Canceled
 		if deadline {
