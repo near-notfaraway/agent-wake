@@ -18,8 +18,8 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestCreateM4Events(t *testing.T) {
-	Convey("The private management API accepts the approved M4 configurations", t, func() {
+func TestServeHTTP(t *testing.T) {
+	Convey("The management API accepts each trigger type without returning the webhook token", t, func() {
 		db := testStore(t)
 		defer db.Close()
 		s := &service{store: db.Store}
@@ -37,11 +37,9 @@ func TestCreateM4Events(t *testing.T) {
 			w := httptest.NewRecorder()
 			s.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/events", strings.NewReader(raw)))
 			So(w.Code, ShouldEqual, http.StatusOK)
+			So(w.Body.String(), ShouldNotContainSubstring, "fixture-token")
 		}
 	})
-}
-
-func TestServeHTTP(t *testing.T) {
 	PatchConvey("Internal errors log a cause without logging request content or error text", t, func() {
 		var output bytes.Buffer
 		original := log.Writer()

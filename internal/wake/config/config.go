@@ -79,9 +79,9 @@ func Merge(data []byte, cfg Config, update bool) (Config, error) {
 		return cfg, fmt.Errorf("expected mode once or repeat")
 	}
 	switch cfg.Agent {
-	case "trae", "codex", "claude":
+	case "trae", "codex", "claude", "doubao":
 	default:
-		return cfg, fmt.Errorf("expected agent trae, codex or claude")
+		return cfg, fmt.Errorf("expected agent trae, codex, claude or doubao")
 	}
 	if cfg.Mode == "once" && cfg.DedupeAfterFinish {
 		return cfg, fmt.Errorf("dedupe_after_finish applies only to repeat events")

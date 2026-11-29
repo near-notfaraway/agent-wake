@@ -102,16 +102,6 @@ func TestWatch(t *testing.T) {
 			}
 		})
 	})
-	PatchConvey("Watcher reads do not load disabled events or history", t, func() {
-		db := testStore(t)
-		defer db.Close()
-		_, err := db.raw.Exec(`INSERT INTO events(id,config,state) VALUES('disabled','broken','paused');
-			DROP TABLE trigger_errors; DROP TABLE missed_schedules;`)
-		So(err, ShouldBeNil)
-		ctx, cancel := context.WithTimeout(context.Background(), 350*time.Millisecond)
-		defer cancel()
-		So(Watch(ctx, db.Store, discardReport), ShouldBeNil)
-	})
 	Convey("Watcher exit cancels and waits for running commands", t, func() {
 		db := testStore(t)
 		defer db.Close()

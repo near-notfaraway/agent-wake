@@ -280,6 +280,7 @@ func TestRunnerSelection(t *testing.T) {
 		f.rejected("invalid_argument", "", "service", "foreground", "--trae-bin", f.bin, "--codex-home", f.work)
 		codex := filepath.Join(f.work, "codex fixture")
 		claude := filepath.Join(f.work, "claude fixture")
+		doubao := filepath.Join(f.work, "doubao fixture")
 		So(os.WriteFile(codex, []byte(`#!/bin/sh
 set -eu
 [ "$1 $2 $3 $5" = 'exec --json --output-schema -' ]
@@ -293,12 +294,18 @@ set -eu
 case "$(cat)" in *scheduled_at*"$TASK_MARKER"*|*"$TASK_MARKER"*scheduled_at*) ;; *) exit 2;; esac
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"structured_output":{"status":"completed","summary":"claude fixture","artifacts":[]}}'
 `), 0700), ShouldBeNil)
+		So(os.WriteFile(doubao, []byte(`#!/bin/sh
+set -eu
+[ "$*" = '--output-format json -p -' ]
+case "$(cat)" in *scheduled_at*"$TASK_MARKER"*|*"$TASK_MARKER"*scheduled_at*) ;; *) exit 2;; esac
+printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":{"type":"text","content":"{\"status\":\"completed\",\"summary\":\"doubao fixture\",\"artifacts\":[]}"}}'
+`), 0700), ShouldBeNil)
 		t.Setenv("TASK_MARKER", "fixed local fixture")
 		f.bin = ""
-		f.foreground = []string{"--codex-bin", codex, "--claude-bin", claude}
+		f.foreground = []string{"--codex-bin", codex, "--claude-bin", claude, "--doubao-bin", doubao}
 		f.start()
 		at := time.Now().Add(1500 * time.Millisecond)
-		names := []string{"codex", "claude", "trae"}
+		names := []string{"codex", "claude", "doubao", "trae"}
 		ids := make([]string, 0, len(names))
 		for _, name := range names {
 			input := strings.Replace(f.event(at.Format(time.RFC3339Nano), "fixed local fixture"), `"agent":"trae"`, fmt.Sprintf(`"agent":%q`, name), 1)

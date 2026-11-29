@@ -36,6 +36,7 @@ func foregroundProgram(dir string, runners wake.Runners, webhookPort int) ([]str
 	for _, option := range [][2]string{
 		{"--codex-bin", runners.Codex.Path}, {"--codex-home", runners.Codex.Home},
 		{"--claude-bin", runners.Claude.Path}, {"--claude-config-dir", runners.Claude.ConfigDir},
+		{"--doubao-bin", runners.Doubao.Path},
 	} {
 		if option[1] != "" {
 			program = append(program, option[:]...)

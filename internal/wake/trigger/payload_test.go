@@ -16,7 +16,7 @@ func TestParsePayload(t *testing.T) {
 		for _, raw := range []string{
 			string([]byte{0xff}), strings.Repeat(" ", MaxPayloadBytes+1), `{"source_id":""}`,
 			`{"source_id":" "}`, `{"source_id":"\u0000"}`, `{"source_id":"x","context":[]}`,
-			`{"source_id":"x","context":true}`, `{"source_id":"x","source_id":"y"}`,
+			`{"source_id":"x","context":true}`, `{"source_id":"x","context":null}`, `{"source_id":"x","source_id":"y"}`,
 		} {
 			_, _, err := ParsePayload([]byte(raw))
 			So(err, ShouldNotBeNil)

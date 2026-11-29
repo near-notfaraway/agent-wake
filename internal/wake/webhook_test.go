@@ -1,6 +1,7 @@
 package wake
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -87,6 +88,9 @@ func TestHooks(t *testing.T) {
 			second := request("POST", path, "Bearer secret", `{"source_id":"x"}`)
 			So(second.Code, ShouldEqual, 200)
 			So(second.Body.String(), ShouldEqual, first.Body.String())
+			executions, err := db.ListExecutions(context.Background(), e.ID)
+			So(err, ShouldBeNil)
+			So(executions, ShouldHaveLength, 1)
 		})
 		Convey("paused rules conflict", func() {
 			_, err := db.ManageEvent(e.ID, "pause", nil, time.Now())

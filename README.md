@@ -1,6 +1,24 @@
 # agent-wake
 
-`agent-wake` 在本地按时间、文件变化、Webhook、条件或脚本启动 TRAE、Codex 或 Claude Code，保存执行结果，并可通知或安排后续跟进。
+`agent-wake` 在本地按时间、文件变化、Webhook、条件或脚本启动 TRAE、Codex、Claude Code 或 Doubao CLI，保存执行结果，并可通知或安排后续跟进。
+
+## 通过 Skill 使用
+
+在本仓库根目录全局安装 [`agent-wake` Skill](skills/agent-wake/SKILL.md)（需要 Node.js 22.20+），按提示选择你使用的 Agent：
+
+```sh
+npx skills add . --skill agent-wake -g
+```
+
+没有 `npx` 时，可以把整个 `skills/agent-wake/` 复制到 Agent 的技能目录（例如 TRAE 项目的 `.trae/skills/`），或直接让 Agent 读取 `skills/agent-wake/SKILL.md`。
+
+首次在本仓库打开 Agent 会话后，可以这样说：
+
+1. “用 `agent-wake` Skill 初始化服务，使用我已登录的 Codex。”已有服务时，提供它的数据目录。
+2. “创建「资料整理」事件，每周一上午 10 点（北京时间）总结 `/实际的/资料目录` 里的资料。”
+3. “查一下「资料整理」最近一次的执行结果。”需要改配置时，可以说“把「资料整理」改到上午 11 点。”
+
+首次初始化如果需要构建 CLI，请先满足下文的构建要求。
 
 ## 构建、安装与启动
 
@@ -31,8 +49,11 @@ make install  # 直接编译并安装，无需先运行 make build
 | `trae` | `--trae-bin` | `--trae-home` 设置 `TRAE_HOME`；仍可重复传入 `--trae-arg=<arg>` |
 | `codex` | `--codex-bin` | `--codex-home` 设置 `CODEX_HOME` |
 | `claude` | `--claude-bin` | `--claude-config-dir` 设置 `CLAUDE_CONFIG_DIR` |
+| `doubao` | `--doubao-bin` | 沿用运行用户的 Doubao CLI 配置 |
 
 目录选项只传给对应的子进程；省略时沿用该 CLI 的环境。Codex 的模型、沙箱和其他设置在 `CODEX_HOME/config.toml` 中管理；Claude Code 的设置在 `CLAUDE_CONFIG_DIR/settings.json` 中管理，macOS 登录可能使用与配置目录关联的钥匙串条目。目录选项不会清除进程继承的凭证、项目设置或托管策略。只在信任的本地目录运行；Codex 仍执行原生工作目录信任检查。Codex 和 Claude Code 不提供透传参数，非交互和结构化输出参数由适配器固定，不替 CLI 批准权限或登录。
+
+Doubao CLI 先由同一用户在终端执行 `doubao login`，再将 `command -v doubao` 返回的绝对路径传给 `--doubao-bin`。每次执行独立调用 `doubao --output-format json -p -`，使用 CLI 自身的权限设置；无法核实执行结果时记为 `unknown`。安装入口若依赖 `node`，后台服务的 `PATH` 也必须能找到它；也可以将 `--doubao-bin` 指向一个可执行脚本，由脚本设置 `PATH`，再用 `exec /绝对路径/doubao "$@"` 启动 CLI。可用平台以 Doubao CLI 安装器为准，2.38.2 的安装器拒绝 `linux-arm64`。
 
 `service start` 在 macOS 注册当前用户的 LaunchAgent，在 Linux 注册并启用当前用户的 systemd 服务。查询状态用 `service status`，停用并移除注册用 `service stop`。三个命令应使用相同的 `--data-dir`。macOS 如果指定了 `--launch-agent-dir`，也要保持一致。修改启动参数前先停止，再用新参数启动。
 
@@ -77,7 +98,7 @@ Linux 需要运行中的 systemd 用户管理器，unit 文件保存在 `~/.conf
 
 `mode` 可选 `once`（一次性）或 `repeat`（可重复触发）。同一来源标识已有活跃执行时不会重复登记。`repeat` 可在创建时设置 `dedupe_after_finish: true`，让去重覆盖已结束的执行；默认只查活跃执行。`mode` 和 `dedupe_after_finish` 创建后不可改。
 
-`agent` 必填，取 `trae`、`codex` 或 `claude`。修改 `agent` 只影响后续登记；已登记的执行，包括重试和人工接续，仍用原快照中的 Agent。服务没有配置对应的 CLI 时，执行停在 `needs_user`，不会调用其他 Agent。配置并重启服务后，可用 `execution continue` 继续原执行。
+`agent` 必填，取 `trae`、`codex`、`claude` 或 `doubao`。修改 `agent` 只影响后续登记；已登记的执行，包括重试和人工接续，仍用原快照中的 Agent。服务没有配置对应的 CLI 时，执行停在 `needs_user`，不会调用其他 Agent。配置并重启服务后，可用 `execution continue` 继续原执行。
 
 `attempt_timeout_seconds` 默认是 1800 秒；`retry_count` 默认允许额外重试 3 次；`retry_interval_seconds` 默认是 300 秒。不支持的字段和 `null` 会被拒绝。
 

@@ -171,4 +171,5 @@ func runnerFlags(f *flag.FlagSet, runners *wake.Runners) {
 	f.StringVar(&runners.Codex.Home, "codex-home", "", "Override CODEX_HOME")
 	f.StringVar(&runners.Claude.Path, "claude-bin", "", "Absolute path to the Claude Code executable")
 	f.StringVar(&runners.Claude.ConfigDir, "claude-config-dir", "", "Override CLAUDE_CONFIG_DIR")
+	f.StringVar(&runners.Doubao.Path, "doubao-bin", "", "Absolute path to the Doubao executable")
 }

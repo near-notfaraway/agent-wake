@@ -227,6 +227,35 @@ func TestStoreSlots(t *testing.T) {
 	})
 }
 
+func TestFinishAttempt(t *testing.T) {
+	Convey("Finishing an attempt rolls back if its notification cannot be enqueued", t, func() {
+		db := testStore(t)
+		defer db.Close()
+		now := time.Now()
+		_, id := notificationFixture(t, db, now, "/usr/bin/true")
+		_, err := db.db.Exec(`CREATE TRIGGER reject_notification BEFORE INSERT ON notifications
+			BEGIN SELECT RAISE(ABORT,'notification rollback'); END`)
+		So(err, ShouldBeNil)
+		out := Result{Status: StatusCompleted, Summary: "saved", Artifacts: []string{"fixture.txt"}}
+		So(db.FinishAttempt(id, now, out), ShouldNotBeNil)
+		detail, err := db.GetExecution(context.Background(), id)
+		So(err, ShouldBeNil)
+		So(detail.Status, ShouldEqual, "running")
+		So(detail.Attempts, ShouldHaveLength, 1)
+		So(detail.Attempts[0].FinishedAt, ShouldBeNil)
+		So(detail.Notifications, ShouldBeEmpty)
+
+		_, err = db.db.Exec(`DROP TRIGGER reject_notification`)
+		So(err, ShouldBeNil)
+		So(db.FinishAttempt(id, now, out), ShouldBeNil)
+		detail, err = db.GetExecution(context.Background(), id)
+		So(err, ShouldBeNil)
+		So(detail.Status, ShouldEqual, "completed")
+		So(detail.Attempts, ShouldHaveLength, 1)
+		So(detail.Notifications, ShouldHaveLength, 1)
+	})
+}
+
 func TestBeginAttempt(t *testing.T) {
 	Convey("Candidate selection uses partial indexes while preserving FIFO and event serialization", t, func() {
 		db := testStore(t)

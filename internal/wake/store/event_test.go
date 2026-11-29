@@ -116,7 +116,7 @@ func TestListTriggerEvents(t *testing.T) {
 			}
 		}
 		_, err := db.db.Exec(`INSERT INTO events(id,config,state,consumed) VALUES
-			('paused','{"trigger":{"type":"condition"}}','paused',0),
+			('paused','broken','paused',0),
 			('canceled','{"trigger":{"type":"script"}}','canceled',0),
 			('consumed','{"trigger":{"type":"file"}}','enabled',1);
 			UPDATE events SET revision=5,file_epoch=9;
