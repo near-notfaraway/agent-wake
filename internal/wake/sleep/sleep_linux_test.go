@@ -36,11 +36,15 @@ func TestLinuxMonitorSample(t *testing.T) {
 	} {
 		PatchConvey(tc.name, t, func() {
 			count := 0
+			clocks := make([]int32, len(tc.reads))
 			Mock(unix.ClockGettime).To(func(clock int32, ts *unix.Timespec) error {
-				So(count, ShouldBeLessThan, len(tc.reads))
+				if count >= len(tc.reads) {
+					count++
+					return unix.EINVAL
+				}
 				read := tc.reads[count]
+				clocks[count] = clock
 				count++
-				So(clock, ShouldEqual, read.clock)
 				*ts = unix.NsecToTimespec(int64(read.at))
 				return read.err
 			}).Build()
@@ -49,6 +53,9 @@ func TestLinuxMonitorSample(t *testing.T) {
 			So(monitor.Registered(), ShouldBeFalse)
 			So(monitor.Sample(), ShouldResemble, Sample{Gap: tc.want})
 			So(count, ShouldEqual, len(tc.reads))
+			for i, read := range tc.reads {
+				So(clocks[i], ShouldEqual, read.clock)
+			}
 		})
 	}
 	PatchConvey("An s2idle resume can advance the suspend counter without increasing the clock gap", t, func() {
