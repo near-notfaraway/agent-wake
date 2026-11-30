@@ -37,7 +37,11 @@ func TestLinuxMonitorSample(t *testing.T) {
 		PatchConvey(tc.name, t, func() {
 			count := 0
 			clocks := make([]int32, len(tc.reads))
+			warmup := &unix.Timespec{}
 			Mock(unix.ClockGettime).To(func(clock int32, ts *unix.Timespec) error {
+				if ts == warmup {
+					return nil
+				}
 				if count >= len(tc.reads) {
 					count++
 					return unix.EINVAL
@@ -48,6 +52,8 @@ func TestLinuxMonitorSample(t *testing.T) {
 				*ts = unix.NsecToTimespec(int64(read.at))
 				return read.err
 			}).Build()
+			// Prime the reflective hook before Sample passes non-escaping stack pointers.
+			So(unix.ClockGettime(mono, warmup), ShouldBeNil)
 			monitor := Open()
 			defer monitor.Close()
 			So(monitor.Registered(), ShouldBeFalse)
