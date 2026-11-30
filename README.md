@@ -18,7 +18,7 @@ npx skills add https://github.com/near-notfaraway/agent-wake --skill agent-wake 
 
 **手动安装。** 克隆仓库或从 GitHub 下载 ZIP，把整个 `skills/agent-wake/` 目录复制到客户端识别的 Skill 目录。例如，在 TRAE 项目中复制到 `.trae/skills/agent-wake/`。
 
-如果 `PATH` 中没有 `agent-wake` CLI，请在仓库的源码根目录打开 Agent 会话。还没有源码时，运行 `git clone https://github.com/near-notfaraway/agent-wake`。初始化时 Skill 会按需构建 CLI，所需工具见下文。
+初始化时，如果没有可用的 `agent-wake` CLI，Skill 会直接从仓库 [`release/`](release/) 下载对应平台的当前预编译包并校验后安装，无需克隆源码或安装 Go、make、C 编译器。Agent CLI 仍需由同一用户安装并登录。
 
 安装后可以这样说：
 
@@ -26,16 +26,45 @@ npx skills add https://github.com/near-notfaraway/agent-wake --skill agent-wake 
 2. “创建「资料整理」事件，每周一上午 10 点（北京时间）总结 `/实际的/资料目录` 里的资料。”
 3. “查一下「资料整理」最近一次的执行结果。”需要改配置时，可以说“把「资料整理」改到上午 11 点。”
 
-## 构建、安装与启动
+## 预编译安装
 
-构建需要 Go 1.26、`make` 和 C 编译器。macOS 可运行 `xcode-select --install` 安装命令行工具；Ubuntu 可安装 `build-essential`，精简的 Linux 环境还需提供 `tzdata` 才能使用 IANA 时区。以下命令会为 SQLite 启用 CGO：
+`release/` 纳入 Git，只保留各平台当前的 `agent-wake_<系统>_<架构>.tar.gz` 和统一的 `checksums.txt`。安装脚本直接从 `master` 分支下载对应文件，不经过 GitHub Releases，也不在 Skill 中固定版本。可以让 Skill 初始化，也可以直接运行安装脚本：
+
+```sh
+# SKILL_DIR 是已安装的 Skill 目录，必须是绝对路径
+AW=$(sh "$SKILL_DIR/scripts/install.sh")
+"$AW" --help
+```
+
+默认安装到 `~/.local/share/agent-wake/packages/<包的SHA-256>/agent-wake`。若设置了绝对路径的 `XDG_DATA_HOME`，则使用其下的 `agent-wake/`。脚本只向 stdout 输出可执行文件的绝对路径，不要求修改 `PATH`；最近安装路径另存于 `agent-wake/current`。每次安装先读取最新校验清单，同一构建直接复用，不重复下载；新构建按包的 SHA-256 单独保存，不会覆盖旧二进制。
+
+在线安装需要 `curl`、`tar`、`sha256sum` 或 `shasum`。构建流程支持 macOS/Linux 的 amd64、arm64，实际可安装平台以 `release/checksums.txt` 为准。GitHub 构建的 macOS 包面向 macOS 15 及以上，Linux 包面向 glibc 2.35 及以上，不适用于 Alpine 的 musl 环境；精简 Linux 还需安装 `tzdata`。预编译包只包含 `agent-wake`，不包含 Agent CLI、凭据或任务数据。
+
+离线安装或构建包尚未推送时，`RELEASE_DIR` 指向包含本机对应 `.tar.gz` 和 `checksums.txt` 的本地 `release/` 目录：
+
+```sh
+AW=$(sh "$SKILL_DIR/scripts/install.sh" --release-dir "$RELEASE_DIR")
+```
+
+可通过 `AGENT_WAKE_RELEASE_URL` 指定提供同名文件的 HTTPS 镜像目录。安装新版本不会替换运行中的服务。升级时先核对数据库兼容性与当前启动参数，再停止旧服务、用新二进制和同一数据目录启动并回查。当前项目不提供跨 schema 迁移；不兼容时不能直接切换或删除原数据。
+
+## 构建与发布
+
+开发者从源码构建需要 Go 1.26、`make` 和 C 编译器。macOS 可运行 `xcode-select --install` 安装命令行工具；Ubuntu 可安装 `build-essential`，精简的 Linux 环境还需提供 `tzdata` 才能使用 IANA 时区。以下命令会为 SQLite 启用 CGO：
 
 ```sh
 make build    # 在仓库根目录生成 ./agent-wake
 make install  # 直接编译并安装，无需先运行 make build
+make release  # 为本机系统与架构构建预编译包
 ```
 
 `make install` 将二进制安装到 `GOBIN`，未设置时使用 `$(go env GOPATH)/bin`（通常为 `~/go/bin`）。将安装目录加入 `PATH` 后，下文命令中的 `./agent-wake` 可改为 `agent-wake`。安装不会注册或启动服务。
+
+`make release` 直接在 `release/` 生成固定名称的本平台包，并重新计算所有平台包的 `checksums.txt`。成功构建后替换本平台旧包，其他平台包保留，并清理旧式带版本号的包名。CGO 构建必须使用目标平台的原生环境，不能只设置 `GOOS`、`GOARCH` 做无 CGO 的交叉编译。
+
+本机可直接运行 `make release`；要生成全部四个平台包，推送源码后手动运行 [Build release packages 工作流](.github/workflows/build-release.yml)。它分别执行验证、原生构建和安装检查，再生成包含四个包与统一校验清单的 `agent-wake-release` 构建产物。下载并解压到仓库 `release/`，检查后将包和校验清单一起提交、推送到 `master`，Skill 即可下载。工作流不自动提交或创建 GitHub Release。
+
+## 启动服务
 
 直接运行 `./agent-wake` 或加 `--help` 可查看命令列表。用 `./agent-wake help event` 查看分类帮助，用 `./agent-wake service start --help` 查看具体参数。帮助无需指定数据目录或启动服务；加 `--json` 时，帮助文本在 `data.usage`。
 

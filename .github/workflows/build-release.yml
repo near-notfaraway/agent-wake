@@ -1,0 +1,83 @@
+name: Build release packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            system: darwin
+            arch: arm64
+          - runner: macos-15-intel
+            system: darwin
+            arch: amd64
+          - runner: ubuntu-22.04-arm
+            system: linux
+            arch: arm64
+          - runner: ubuntu-22.04
+            system: linux
+            arch: amd64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check native target
+        env:
+          EXPECTED_SYSTEM: ${{ matrix.system }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(go env GOHOSTOS)" = "$EXPECTED_SYSTEM"
+          test "$(go env GOHOSTARCH)" = "$EXPECTED_ARCH"
+      - name: Verify code
+        run: |
+          go vet ./...
+          go test -gcflags="all=-l -N" ./...
+          if [ "$RUNNER_OS" = macOS ]; then
+            go test -race -gcflags="all=-l -N" \
+              -gcflags="runtime/...=" -gcflags="internal/runtime/...=" ./...
+          else
+            go test -race -gcflags="all=-l -N" ./...
+          fi
+      - name: Build and install native package
+        run: |
+          make release
+          export XDG_DATA_HOME="$RUNNER_TEMP/agent-wake-install"
+          binary=$(sh skills/agent-wake/scripts/install.sh \
+            --release-dir "$GITHUB_WORKSPACE/release")
+          "$binary" --help
+          test "$(sh skills/agent-wake/scripts/install.sh \
+            --release-dir "$GITHUB_WORKSPACE/release")" = "$binary"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-wake-${{ matrix.system }}-${{ matrix.arch }}
+          path: release/agent-wake_${{ matrix.system }}_${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  collect:
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: agent-wake-*
+          merge-multiple: true
+          path: release
+      - name: Generate combined checksums
+        run: |
+          cd release
+          test "$(find . -name '*.tar.gz' | wc -l)" -eq 4
+          sha256sum agent-wake_*.tar.gz > checksums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-wake-release
+          path: release/
+          if-no-files-found: error
