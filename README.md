@@ -4,21 +4,27 @@
 
 ## 通过 Skill 使用
 
-在本仓库根目录全局安装 [`agent-wake` Skill](skills/agent-wake/SKILL.md)（需要 Node.js 22.20+），按提示选择你使用的 Agent：
+从 [GitHub 仓库](https://github.com/near-notfaraway/agent-wake) 安装 [`agent-wake` Skill](skills/agent-wake/SKILL.md)，任选一种方式：
+
+**用 `npx skills` 安装。** 需要 Node.js 22.20+，按提示选择你使用的 Agent：
 
 ```sh
-npx skills add . --skill agent-wake -g
+npx skills add https://github.com/near-notfaraway/agent-wake --skill agent-wake -g
 ```
 
-没有 `npx` 时，可以把整个 `skills/agent-wake/` 复制到 Agent 的技能目录（例如 TRAE 项目的 `.trae/skills/`），或直接让 Agent 读取 `skills/agent-wake/SKILL.md`。
+**让 Agent 安装。** 在对话里说：
 
-首次在本仓库打开 Agent 会话后，可以这样说：
+> 请从 https://github.com/near-notfaraway/agent-wake 全局安装 `agent-wake` Skill。
+
+**手动安装。** 克隆仓库或从 GitHub 下载 ZIP，把整个 `skills/agent-wake/` 目录复制到客户端识别的 Skill 目录。例如，在 TRAE 项目中复制到 `.trae/skills/agent-wake/`。
+
+如果 `PATH` 中没有 `agent-wake` CLI，请在仓库的源码根目录打开 Agent 会话。还没有源码时，运行 `git clone https://github.com/near-notfaraway/agent-wake`。初始化时 Skill 会按需构建 CLI，所需工具见下文。
+
+安装后可以这样说：
 
 1. “用 `agent-wake` Skill 初始化服务，使用我已登录的 Codex。”已有服务时，提供它的数据目录。
 2. “创建「资料整理」事件，每周一上午 10 点（北京时间）总结 `/实际的/资料目录` 里的资料。”
 3. “查一下「资料整理」最近一次的执行结果。”需要改配置时，可以说“把「资料整理」改到上午 11 点。”
-
-首次初始化如果需要构建 CLI，请先满足下文的构建要求。
 
 ## 构建、安装与启动
 
