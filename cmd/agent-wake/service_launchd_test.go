@@ -15,7 +15,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestLaunchAgent(t *testing.T) {
+func TestLaunchService(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("LaunchAgent and plutil require macOS")
 	}

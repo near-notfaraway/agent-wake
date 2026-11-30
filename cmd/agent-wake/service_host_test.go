@@ -8,12 +8,20 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestManifest(t *testing.T) {
-	Convey("A service manifest is published without overwriting and read only when private", t, func() {
+func TestPublishManifest(t *testing.T) {
+	Convey("A service manifest is published without overwriting", t, func() {
 		path := filepath.Join(t.TempDir(), "fixture")
 		raw := []byte("service configuration")
 		So(publishManifest(path, raw), ShouldBeNil)
 		So(publishManifest(path, []byte("overwrite")), ShouldNotBeNil)
+	})
+}
+
+func TestReadManifest(t *testing.T) {
+	Convey("A service manifest is read only when private", t, func() {
+		path := filepath.Join(t.TempDir(), "fixture")
+		raw := []byte("service configuration")
+		So(publishManifest(path, raw), ShouldBeNil)
 		got, err := readManifest(path)
 		So(err, ShouldBeNil)
 		So(string(got), ShouldEqual, string(raw))

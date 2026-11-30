@@ -20,7 +20,26 @@ func conditionConfig(t *testing.T) config.Config {
 	return cfg
 }
 
-func TestCreateEventAt(t *testing.T) {
+func assertCanceledRead(t *testing.T, db *Store, read func(context.Context) error) {
+	t.Helper()
+	conn, err := db.db.Conn(context.Background())
+	So(err, ShouldBeNil)
+	defer conn.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan error, 1)
+	go func() { done <- read(ctx) }()
+	select {
+	case err := <-done:
+		So(errors.Is(err, context.Canceled), ShouldBeTrue)
+	case <-time.After(500 * time.Millisecond):
+		conn.Close()
+		<-done
+		t.Fatal("canceled read waited for a database connection")
+	}
+}
+
+func TestStoreCreateEvent(t *testing.T) {
 	Convey("Creation persists its configuration and reports invalid schedules and missing parents", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -56,7 +75,7 @@ func TestCreateEventAt(t *testing.T) {
 	})
 }
 
-func TestGetEvent(t *testing.T) {
+func TestStoreGetEvent(t *testing.T) {
 	Convey("Missing events and invalid stored values return errors", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -76,10 +95,16 @@ func TestGetEvent(t *testing.T) {
 			_, err = db.GetEvent(context.Background(), e.ID)
 			So(err, ShouldNotBeNil)
 		})
+		Convey("cancellation does not wait for an occupied connection", func() {
+			assertCanceledRead(t, db, func(ctx context.Context) error {
+				_, err := db.GetEvent(ctx, "missing")
+				return err
+			})
+		})
 	})
 }
 
-func TestListEvents(t *testing.T) {
+func TestStoreListEvents(t *testing.T) {
 	Convey("Lists are nonnil, ordered by insertion and fail on invalid rows", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -98,10 +123,16 @@ func TestListEvents(t *testing.T) {
 		So(err, ShouldBeNil)
 		_, err = db.ListEvents(context.Background())
 		So(err, ShouldNotBeNil)
+		Convey("cancellation does not wait for an occupied connection", func() {
+			assertCanceledRead(t, db, func(ctx context.Context) error {
+				_, err := db.ListEvents(ctx)
+				return err
+			})
+		})
 	})
 }
 
-func TestListTriggerEvents(t *testing.T) {
+func TestStoreListTriggerEvents(t *testing.T) {
 	Convey("Watcher queries return enabled unconsumed triggers in insertion order without history", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -138,7 +169,7 @@ func TestListTriggerEvents(t *testing.T) {
 	})
 }
 
-func TestManageEvent(t *testing.T) {
+func TestStoreManageEvent(t *testing.T) {
 	Convey("Management revisions preserve snapshots and enforce legal state changes", t, func() {
 		db := testStore(t)
 		defer db.Close()

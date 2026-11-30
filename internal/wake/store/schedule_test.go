@@ -9,7 +9,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestAdvanceDue(t *testing.T) {
+func TestStoreAdvanceDue(t *testing.T) {
 	Convey("UTC cursors keep the local zone and distinguish both DST fall-back occurrences", t, func() {
 		db := testStore(t)
 		defer db.Close()

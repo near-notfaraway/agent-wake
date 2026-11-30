@@ -15,7 +15,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestSystemdLifecycle(t *testing.T) {
+func TestSystemdService(t *testing.T) {
 	bin := os.Getenv("AGENT_WAKE_SYSTEMD_BIN")
 	if runtime.GOOS != "linux" || bin == "" {
 		t.Skip("set AGENT_WAKE_SYSTEMD_BIN in an isolated Linux user session")

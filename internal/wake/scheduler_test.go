@@ -14,7 +14,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestTick(t *testing.T) {
+func TestServiceTick(t *testing.T) {
 	Convey("The first tick after wake misses only through the callback boundary", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -78,7 +78,7 @@ func TestTick(t *testing.T) {
 	})
 }
 
-func TestLoop(t *testing.T) {
+func TestServiceLoop(t *testing.T) {
 	PatchConvey("The loop exits on cancellation, server errors, persistence errors and tick errors", t, func() {
 		for _, source := range []string{"context", "server", "fatal", "tick"} {
 			PatchConvey(source, func() {
@@ -112,7 +112,7 @@ func TestLoop(t *testing.T) {
 	})
 }
 
-func TestDispatch(t *testing.T) {
+func TestServiceDispatch(t *testing.T) {
 	Convey("Dispatch reserves an attempt and releases its slot after saving the adapter result", t, func() {
 		db := testStore(t)
 		defer db.Close()

@@ -16,7 +16,29 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestManageExecution(t *testing.T) {
+func TestStoreListExecutions(t *testing.T) {
+	Convey("Cancellation does not wait for an occupied connection", t, func() {
+		db := testStore(t)
+		defer db.Close()
+		assertCanceledRead(t, db, func(ctx context.Context) error {
+			_, err := db.ListExecutions(ctx, "")
+			return err
+		})
+	})
+}
+
+func TestStoreGetExecution(t *testing.T) {
+	Convey("Cancellation does not wait for an occupied connection", t, func() {
+		db := testStore(t)
+		defer db.Close()
+		assertCanceledRead(t, db, func(ctx context.Context) error {
+			_, err := db.GetExecution(ctx, "missing")
+			return err
+		})
+	})
+}
+
+func TestStoreManageExecution(t *testing.T) {
 	Convey("Confirmed manual continuation does not notify for its nonterminal unknown result", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -57,7 +79,7 @@ func TestManageExecution(t *testing.T) {
 	})
 }
 
-func TestConcurrentSQLiteWriters(t *testing.T) {
+func TestRegisterCandidate(t *testing.T) {
 	Convey("Independent SQLite connections commit 20 duplicate and two distinct deliveries exactly once per source", t, func() {
 		path := filepath.Join(t.TempDir(), "wake.db")
 		file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
@@ -109,9 +131,6 @@ func TestConcurrentSQLiteWriters(t *testing.T) {
 		So(err, ShouldBeNil)
 		So(items, ShouldHaveLength, 1)
 	})
-}
-
-func TestRegisterCandidate(t *testing.T) {
 	Convey("SQLite serializes duplicate registrations while different IDs queue in FIFO order", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -200,34 +219,7 @@ func TestRegisterCandidate(t *testing.T) {
 	})
 }
 
-func TestStoreSlots(t *testing.T) {
-	Convey("Durable reservations enforce two slots even before any process is spawned", t, func() {
-		path := filepath.Join(t.TempDir(), "wake.db")
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
-		So(err, ShouldBeNil)
-		So(f.Close(), ShouldBeNil)
-		db, err := Open(path)
-		So(err, ShouldBeNil)
-		defer db.Close()
-		now := time.Now()
-		for i := 0; i < 3; i++ {
-			_, err := createTestEvent(db, config.Config{Mode: "once", Trigger: config.TriggerConfig{At: now}})
-			So(err, ShouldBeNil)
-		}
-		So(db.AdvanceDue(now, time.Time{}), ShouldBeNil)
-		first, err := db.BeginAttempt(now, "boot-current")
-		So(err, ShouldBeNil)
-		_, err = db.BeginAttempt(now, "boot-current")
-		So(err, ShouldBeNil)
-		_, err = db.BeginAttempt(now, "boot-current")
-		So(errors.Is(err, sql.ErrNoRows), ShouldBeTrue)
-		So(db.FinishAttempt(first, now, Result{Status: StatusCompleted}), ShouldBeNil)
-		_, err = db.BeginAttempt(now, "boot-current")
-		So(err, ShouldBeNil)
-	})
-}
-
-func TestFinishAttempt(t *testing.T) {
+func TestStoreFinishAttempt(t *testing.T) {
 	Convey("Finishing an attempt rolls back if its notification cannot be enqueued", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -256,7 +248,31 @@ func TestFinishAttempt(t *testing.T) {
 	})
 }
 
-func TestBeginAttempt(t *testing.T) {
+func TestStoreBeginAttempt(t *testing.T) {
+	Convey("Durable reservations enforce two slots even before any process is spawned", t, func() {
+		path := filepath.Join(t.TempDir(), "wake.db")
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+		So(err, ShouldBeNil)
+		So(f.Close(), ShouldBeNil)
+		db, err := Open(path)
+		So(err, ShouldBeNil)
+		defer db.Close()
+		now := time.Now()
+		for i := 0; i < 3; i++ {
+			_, err := createTestEvent(db, config.Config{Mode: "once", Trigger: config.TriggerConfig{At: now}})
+			So(err, ShouldBeNil)
+		}
+		So(db.AdvanceDue(now, time.Time{}), ShouldBeNil)
+		first, err := db.BeginAttempt(now, "boot-current")
+		So(err, ShouldBeNil)
+		_, err = db.BeginAttempt(now, "boot-current")
+		So(err, ShouldBeNil)
+		_, err = db.BeginAttempt(now, "boot-current")
+		So(errors.Is(err, sql.ErrNoRows), ShouldBeTrue)
+		So(db.FinishAttempt(first, now, Result{Status: StatusCompleted}), ShouldBeNil)
+		_, err = db.BeginAttempt(now, "boot-current")
+		So(err, ShouldBeNil)
+	})
 	Convey("Candidate selection uses partial indexes while preserving FIFO and event serialization", t, func() {
 		db := testStore(t)
 		defer db.Close()

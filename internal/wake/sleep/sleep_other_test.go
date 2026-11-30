@@ -8,7 +8,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestSleepOther(t *testing.T) {
+func TestOpen(t *testing.T) {
 	Convey("The fallback power monitor reports no native registration or sample", t, func() {
 		monitor := Open()
 		So(monitor.Registered(), ShouldBeFalse)

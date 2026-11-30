@@ -9,7 +9,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestRecordCondition(t *testing.T) {
+func TestStoreRecordCondition(t *testing.T) {
 	Convey("A condition edge and its baseline commit together", t, func() {
 		db := testStore(t)
 		defer db.Close()

@@ -1,3 +1,5 @@
+//go:build darwin && cgo
+
 package sleep
 
 import (
@@ -6,7 +8,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestNativeSleepRegistration(t *testing.T) {
+func TestOpen(t *testing.T) {
 	Convey("The process can register and release its own macOS power watcher without sleeping", t, func() {
 		p := Open()
 		defer p.Close()

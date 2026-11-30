@@ -17,7 +17,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestScanFiles(t *testing.T) {
+func TestTriggerWatchScanFiles(t *testing.T) {
 	Convey("An instructions edit during stabilization keeps the file pending even after a stale registration", t, func() {
 		db := testStore(t)
 		defer db.Close()

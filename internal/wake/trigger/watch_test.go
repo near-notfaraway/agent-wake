@@ -2,6 +2,7 @@ package trigger
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -18,6 +19,44 @@ import (
 	. "github.com/bytedance/mockey"
 	. "github.com/smartystreets/goconvey/convey"
 )
+
+// storeFixture provides production operations and separate SQL access for fault injection.
+type storeFixture struct {
+	*store.Store         // Store used by the service.
+	raw          *sql.DB // Connection used only to set up and inspect test data.
+}
+
+func testStore(t *testing.T) *storeFixture {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "wake.db")
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	So(err, ShouldBeNil)
+	So(file.Close(), ShouldBeNil)
+	db, err := store.Open(path)
+	So(err, ShouldBeNil)
+	raw, err := sql.Open("sqlite3", path+"?mode=rw&_foreign_keys=on&_busy_timeout=1000")
+	So(err, ShouldBeNil)
+	return &storeFixture{Store: db, raw: raw}
+}
+
+func (f *storeFixture) Close() error {
+	return errors.Join(f.Store.Close(), f.raw.Close())
+}
+
+func createTestEvent(db *storeFixture, cfg config.Config) (store.Event, error) {
+	return db.CreateEvent(cfg, time.Now())
+}
+
+func conditionConfig(t *testing.T) config.Config {
+	t.Helper()
+	cfg := config.Default()
+	cfg.Name, cfg.Instructions, cfg.Agent, cfg.Mode, cfg.WorkDir = "fixture", "task", "trae", "repeat", t.TempDir()
+	cfg.Trigger = config.TriggerConfig{Type: "condition", IntervalSeconds: 10,
+		CommandConfig: config.CommandConfig{Command: "/bin/test", Args: []string{"-f", "ready"}, TimeoutSeconds: 3}}
+	return cfg
+}
+
+func discardReport(string, error) {}
 
 func TestWatch(t *testing.T) {
 	PatchConvey("Condition and script checks share four slots without blocking the watcher", t, func() {
@@ -271,9 +310,6 @@ func TestObserveCommand(t *testing.T) {
 		So(db.raw.QueryRow(`SELECT count(*) FROM trigger_errors WHERE event_id=?`, e.ID).Scan(&errors), ShouldBeNil)
 		So(errors, ShouldEqual, 3)
 	})
-}
-
-func TestManageEventWorkDirConditionBaseline(t *testing.T) {
 	Convey("A new work directory gets its own first-true condition edge", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -301,7 +337,7 @@ func TestManageEventWorkDirConditionBaseline(t *testing.T) {
 	})
 }
 
-func TestScriptOutputLimit(t *testing.T) {
+func TestLimitedOutputWrite(t *testing.T) {
 	Convey("Subprocess copying cannot bypass the script output limit", t, func() {
 		var output limitedOutput
 		err := command.Run(context.Background(), config.CommandConfig{Command: "/usr/bin/head",

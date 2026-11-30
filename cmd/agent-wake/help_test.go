@@ -9,7 +9,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestCLIHelp(t *testing.T) {
+func TestUsage(t *testing.T) {
 	Convey("Help works without a configured or running service", t, func() {
 		bin, err := os.Executable()
 		So(err, ShouldBeNil)
@@ -26,13 +26,13 @@ func TestCLIHelp(t *testing.T) {
 			{[]string{"event", "update", "evt", "-h"}, "--file"},
 			{[]string{"execution", "stop", "--help"}, "--confirm-exited"},
 		} {
-			out, err := exec.Command(bin, append([]string{"-test.run=^TestCLIProcess$", "--"}, tc.args...)...).CombinedOutput()
+			out, err := exec.Command(bin, append([]string{"-test.run=^TestMain$", "--"}, tc.args...)...).CombinedOutput()
 			So(err, ShouldBeNil)
 			So(string(out), ShouldStartWith, "Usage:")
 			So(string(out), ShouldContainSubstring, tc.want)
 		}
 
-		out, err := exec.Command(bin, "-test.run=^TestCLIProcess$", "--", "event", "create", "--help", "--json").Output()
+		out, err := exec.Command(bin, "-test.run=^TestMain$", "--", "event", "create", "--help", "--json").Output()
 		So(err, ShouldBeNil)
 		var envelope struct {
 			Data struct {
@@ -43,13 +43,10 @@ func TestCLIHelp(t *testing.T) {
 		So(envelope.Data.Usage, ShouldStartWith, "Usage:")
 		So(envelope.Data.Usage, ShouldContainSubstring, "--file")
 
-		out, err = exec.Command(bin, "-test.run=^TestCLIProcess$", "--", "--data-dir", "/tmp/aw-help", "event", "create", "--file", "--help", "--json").Output()
+		out, err = exec.Command(bin, "-test.run=^TestMain$", "--", "--data-dir", "/tmp/aw-help", "event", "create", "--file", "--help", "--json").Output()
 		So(err, ShouldNotBeNil)
 		So(string(out), ShouldContainSubstring, `"code":"invalid_argument"`)
 	})
-}
-
-func TestUsage(t *testing.T) {
 	Convey("Every supported help topic returns usage without accessing service state", t, func() {
 		for _, topic := range [][]string{
 			nil, {"service"}, {"event"}, {"execution"}, {"service", "start"}, {"service", "stop"},

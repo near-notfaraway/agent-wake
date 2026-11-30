@@ -3,11 +3,13 @@ package wake
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +20,43 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 )
 
-func TestServeHTTP(t *testing.T) {
+// storeFixture provides production operations and separate SQL access for fault injection.
+type storeFixture struct {
+	*store.Store         // Store used by the service.
+	raw          *sql.DB // Connection used only to set up and inspect test data.
+}
+
+func testStore(t *testing.T) *storeFixture {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "wake.db")
+	file, err := privateFile(path)
+	So(err, ShouldBeNil)
+	So(file.Close(), ShouldBeNil)
+	db, err := store.Open(path)
+	So(err, ShouldBeNil)
+	raw, err := sql.Open("sqlite3", path+"?mode=rw&_foreign_keys=on&_busy_timeout=1000")
+	So(err, ShouldBeNil)
+	return &storeFixture{Store: db, raw: raw}
+}
+
+func (f *storeFixture) Close() error {
+	return errors.Join(f.Store.Close(), f.raw.Close())
+}
+
+func createTestEvent(db *storeFixture, cfg config.Config) (store.Event, error) {
+	return db.CreateEvent(cfg, time.Now())
+}
+
+func conditionConfig(t *testing.T) config.Config {
+	t.Helper()
+	cfg := config.Default()
+	cfg.Name, cfg.Instructions, cfg.Agent, cfg.Mode, cfg.WorkDir = "fixture", "task", "trae", "repeat", t.TempDir()
+	cfg.Trigger = config.TriggerConfig{Type: "condition", IntervalSeconds: 10,
+		CommandConfig: config.CommandConfig{Command: "/bin/test", Args: []string{"-f", "ready"}, TimeoutSeconds: 1}}
+	return cfg
+}
+
+func TestServiceServeHTTP(t *testing.T) {
 	Convey("The management API accepts each trigger type without returning the webhook token", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -82,7 +120,7 @@ func TestServeHTTP(t *testing.T) {
 	})
 }
 
-func TestHandle(t *testing.T) {
+func TestServiceHandle(t *testing.T) {
 	Convey("Cancelled HTTP reads pass cancellation to the store", t, func() {
 		for _, path := range []string{"/event?id=missing", "/events", "/executions", "/execution?id=missing"} {
 			Convey(path, func() {
@@ -149,7 +187,7 @@ func TestHandle(t *testing.T) {
 	})
 }
 
-func TestSaveEvent(t *testing.T) {
+func TestServiceSaveEvent(t *testing.T) {
 	PatchConvey("New configuration parsing does not hold the shared service lock", t, func() {
 		db := testStore(t)
 		defer db.Close()

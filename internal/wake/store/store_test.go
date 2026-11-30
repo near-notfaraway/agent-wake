@@ -39,7 +39,7 @@ func TestTransact(t *testing.T) {
 	})
 }
 
-func TestOpenStore(t *testing.T) {
+func TestOpen(t *testing.T) {
 	Convey("An empty database initializes the current schema and defaults directly", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -179,7 +179,7 @@ func TestOpenStore(t *testing.T) {
 	})
 }
 
-func TestRecoverAttemptBeforeSpawn(t *testing.T) {
+func TestStoreRecover(t *testing.T) {
 	Convey("An ambiguous durable attempt reserves its slot until there is proof of exit", t, func() {
 		db := testStore(t)
 		defer db.Close()
@@ -249,34 +249,4 @@ func testStore(t *testing.T) *Store {
 
 func createTestEvent(db *Store, cfg config.Config) (Event, error) {
 	return db.CreateEvent(cfg, time.Now())
-}
-
-func TestCanceledReadsWithOccupiedConnection(t *testing.T) {
-	Convey("A canceled query returns even while the store connection is occupied", t, func() {
-		db := testStore(t)
-		defer db.Close()
-		conn, err := db.db.Conn(context.Background())
-		So(err, ShouldBeNil)
-		defer conn.Close()
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-
-		for _, read := range []func(context.Context) error{
-			func(ctx context.Context) error { _, err := db.GetEvent(ctx, "missing"); return err },
-			func(ctx context.Context) error { _, err := db.ListEvents(ctx); return err },
-			func(ctx context.Context) error { _, err := db.ListExecutions(ctx, ""); return err },
-			func(ctx context.Context) error { _, err := db.GetExecution(ctx, "missing"); return err },
-		} {
-			done := make(chan error, 1)
-			go func() { done <- read(ctx) }()
-			select {
-			case err := <-done:
-				So(errors.Is(err, context.Canceled), ShouldBeTrue)
-			case <-time.After(500 * time.Millisecond):
-				conn.Close()
-				<-done
-				t.Fatal("canceled read waited for a database connection")
-			}
-		}
-	})
 }

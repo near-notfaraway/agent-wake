@@ -67,7 +67,7 @@ func TestDecodeValue(t *testing.T) {
 	})
 }
 
-func TestMergeConfig(t *testing.T) {
+func TestMerge(t *testing.T) {
 	Convey("Notification updates preserve the saved configuration until validated", t, func() {
 		cfg := Default()
 		cfg.Name, cfg.Mode, cfg.Agent, cfg.Instructions = "fixture", "repeat", "trae", "fixture"

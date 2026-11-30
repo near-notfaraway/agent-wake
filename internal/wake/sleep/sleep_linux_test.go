@@ -12,7 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func TestLinuxMonitorSample(t *testing.T) {
+func TestMonitorSample(t *testing.T) {
 	type reading struct {
 		clock int32
 		at    time.Duration

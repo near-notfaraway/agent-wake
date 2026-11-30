@@ -1,7 +1,6 @@
 package wake
 
 import (
-	"agent-wake/internal/wake/store"
 	"context"
 	"errors"
 	"io"
@@ -10,9 +9,15 @@ import (
 
 	"agent-wake/internal/wake/command"
 	"agent-wake/internal/wake/config"
+	"agent-wake/internal/wake/store"
 	. "github.com/bytedance/mockey"
 	. "github.com/smartystreets/goconvey/convey"
 )
+
+func notificationStates(db *storeFixture, id string) ([]store.NotificationState, error) {
+	detail, err := db.GetExecution(context.Background(), id)
+	return detail.Notifications, err
+}
 
 func notificationFixture(t *testing.T, db *storeFixture, now time.Time, command string) (config.Config, string) {
 	t.Helper()
@@ -98,7 +103,7 @@ func TestSendNotification(t *testing.T) {
 	})
 }
 
-func TestWatchNotifications(t *testing.T) {
+func TestServiceWatchNotifications(t *testing.T) {
 	PatchConvey("Stopping the watcher preserves pending sends even on storage errors", t, func() {
 		db := testStore(t)
 		defer db.Close()

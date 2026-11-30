@@ -18,7 +18,7 @@ type unreadableBody struct{}
 func (unreadableBody) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 func (unreadableBody) Close() error             { return nil }
 
-func TestHooks(t *testing.T) {
+func TestServiceHooks(t *testing.T) {
 	Convey("Webhooks validate route, authorization, input and service state before committing", t, func() {
 		db := testStore(t)
 		defer db.Close()
