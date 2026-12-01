@@ -51,7 +51,7 @@ func TestLaunchService(t *testing.T) {
 			}
 			return "", nil
 		}
-		start := []string{"--launch-agent-dir", root, "--trae-bin", fixture.bin, "--trae-home", root, "--trae-arg", "a&<b"}
+		start := []string{"--launch-agent-dir", root, "--trae-bin", fixture.bin, "--trae-home", filepath.Join(root, "a&<b")}
 		query := []string{"--launch-agent-dir", root}
 		status, err := launchService("start", dir, start, fake)
 		So(err, ShouldBeNil)

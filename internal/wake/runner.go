@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"agent-wake/internal/agent"
+	"agent-wake/internal/wake/config"
 )
 
 // Runners selects among the configured Agent CLI adapters.
@@ -22,16 +23,15 @@ func (r Runners) Validate() error {
 	count := 0
 	for _, cfg := range []struct {
 		name, path, dirFlag, dir string
-		extra                    bool
 	}{
-		{"trae", r.TRAE.Path, "--trae-home", r.TRAE.Home, len(r.TRAE.Args) != 0},
-		{"codex", r.Codex.Path, "--codex-home", r.Codex.Home, false},
-		{"claude", r.Claude.Path, "--claude-config-dir", r.Claude.ConfigDir, false},
-		{"doubao", r.Doubao.Path, "", "", false},
+		{"trae", r.TRAE.Path, "--trae-home", r.TRAE.Home},
+		{"codex", r.Codex.Path, "--codex-home", r.Codex.Home},
+		{"claude", r.Claude.Path, "--claude-config-dir", r.Claude.ConfigDir},
+		{name: "doubao", path: r.Doubao.Path, dirFlag: "", dir: ""},
 	} {
 		binFlag := "--" + cfg.name + "-bin"
 		if cfg.path == "" {
-			if cfg.dir != "" || cfg.extra {
+			if cfg.dir != "" {
 				return &Problem{"invalid_argument", binFlag + " is required when setting its options"}
 			}
 			continue
@@ -53,23 +53,28 @@ func (r Runners) Validate() error {
 	return nil
 }
 
-func (r Runners) run(ctx context.Context, name, dir, prompt string) agent.Outcome {
-	switch name {
+// run dispatches a saved execution to the configured adapter.
+func (r Runners) run(ctx context.Context, cfg config.Config, prompt string) agent.Outcome {
+	switch cfg.Agent {
 	case "trae":
 		if r.TRAE.Path != "" {
-			return r.TRAE.Run(ctx, dir, prompt)
+			r.TRAE.Args = cfg.AgentArgs
+			return r.TRAE.Run(ctx, cfg.WorkDir, prompt)
 		}
 	case "codex":
 		if r.Codex.Path != "" {
-			return r.Codex.Run(ctx, dir, prompt)
+			r.Codex.Args = cfg.AgentArgs
+			return r.Codex.Run(ctx, cfg.WorkDir, prompt)
 		}
 	case "claude":
 		if r.Claude.Path != "" {
-			return r.Claude.Run(ctx, dir, prompt)
+			r.Claude.Args = cfg.AgentArgs
+			return r.Claude.Run(ctx, cfg.WorkDir, prompt)
 		}
 	case "doubao":
 		if r.Doubao.Path != "" {
-			return r.Doubao.Run(ctx, dir, prompt)
+			r.Doubao.Args = cfg.AgentArgs
+			return r.Doubao.Run(ctx, cfg.WorkDir, prompt)
 		}
 	}
 	return agent.Outcome{Status: agent.NeedsUser, Reason: "runner_not_configured"}

@@ -24,6 +24,22 @@ func TestParseTrigger(t *testing.T) {
 		So(cfg.TokenHash, ShouldEqual, HashToken("new"))
 		_, err = parseTrigger([]byte(fmt.Sprintf(`{"type":"file","directory":%q,"glob":"*.txt"}`, t.TempDir())), TriggerConfig{}, "repeat")
 		So(err, ShouldBeNil)
+		Convey("System rules validate application identity, event, and recovery policy", func() {
+			cfg, err := parseTrigger([]byte(`{"type":"system","event":"application.launch","bundle_id":"com.spotify.client","on_start":"today","dedupe":"day","timezone":"Asia/Shanghai"}`), TriggerConfig{}, "repeat")
+			So(err, ShouldBeNil)
+			_, err = parseTrigger([]byte(`{"event":"application.terminate"}`), cfg, "repeat")
+			So(err, ShouldNotBeNil)
+			for _, raw := range []string{
+				`{"type":"system","event":"application.activate","bundle_id":"com.spotify.client"}`,
+				`{"type":"system","event":"application.launch","bundle_id":"com.spotify.client","executable":"/bin/true"}`,
+				`{"type":"system","event":"application.launch","bundle_id":"com.spotify.client","dedupe":"always"}`,
+				`{"type":"system","event":"application.launch","bundle_id":"com.spotify.client","timezone":"Mars/Olympus"}`,
+				`{"type":"system","event":"application.launch","executable":"/bin/true","on_start":"today"}`,
+			} {
+				_, err := parseTrigger([]byte(raw), TriggerConfig{}, "once")
+				So(err, ShouldNotBeNil)
+			}
+		})
 		for _, raw := range []string{
 			`[]`, `null`, `{"type":"other"}`, `{"type":"webhook"}`, `{"type":"webhook","token":"has space"}`,
 			`{"type":"script","command":"/bin/sh","interval_seconds":0}`, `{"type":"file","directory":"/missing","glob":"*"}`,

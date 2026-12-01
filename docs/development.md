@@ -14,11 +14,11 @@ make release  # 为本机系统与架构构建预编译包
 
 `make install` 将二进制安装到 `GOBIN`，未设置时使用 `$(go env GOPATH)/bin`（通常为 `~/go/bin`）。将安装目录加入 `PATH` 后，使用指南中的 `./agent-wake` 可改为 `agent-wake`。安装不会注册或启动服务。
 
-`make release` 直接在 `release/` 生成固定名称的本平台包，并重新计算所有平台包的 `checksums.txt`。成功构建后替换本平台旧包，其他平台包保留，并清理旧式带版本号的包名。CGO 构建必须使用目标平台的原生环境，不能只设置 `GOOS`、`GOARCH` 做无 CGO 的交叉编译。
+在 macOS 或 Linux 开发和验证 system 应用事件时，运行 `make build`，同目录会生成 `agent-wake-system-listener`。从该目录运行 `./agent-wake`，并用 `system capabilities` 查看监听状态。Linux 可执行文件路径应填写 `readlink -f` 得到的实际路径。旧内核可能拒绝普通用户订阅；若管理员确认需要 `CAP_NET_ADMIN`，应只给管理员所有、普通用户不可写的采集器二进制，服务和 Agent 保持普通用户身份。
 
-本机可直接运行 `make release`；要生成全部四个平台包，推送源码后手动运行 [Build release packages 工作流](../.github/workflows/build-release.yml)。它分别执行代码验证和原生构建，解包后运行 CLI，并核对返回版本符合预期，再生成包含四个包与统一校验清单的 `agent-wake-release` 构建产物。
+本地运行 `make release` 后，`release/` 中的本平台包会被替换，其他平台包保留，并重新生成 `checksums.txt`、清理旧式带版本号的包名。CGO 构建需要目标平台的原生环境。
 
-构建成功后，使用已授权的 GitHub CLI（`gh`）运行：
+发布四个平台包时，先推送源码，再手动运行 [Build release packages 工作流](../.github/workflows/build-release.yml)。工作流在各平台原生构建、解包运行 CLI 并核对版本，将四个包与校验清单打入 `agent-wake-release` 构建产物。构建成功后用已授权的 GitHub CLI（`gh`）下载：
 
 ```sh
 make download-release
@@ -28,7 +28,7 @@ sh scripts/download-release.sh "$RUN_ID"
 
 [下载脚本](../scripts/download-release.sh)默认选择 `master` 上最近一次成功的 `build-release.yml` 运行，下载 `agent-wake-release`，核对四个平台包、SHA-256 和包内文件后更新 `release/`。下载最多尝试三次；下载或校验失败时保留现有文件，更新时保留目录中的其他文件。
 
-[`release/`](../release/) 纳入 Git，只保留各平台当前的 `agent-wake_<系统>_<架构>.tar.gz` 和统一的 `checksums.txt`。检查后将包和校验清单一起提交、推送到 `master`，Skill 即可下载；脚本和工作流都不自动提交或创建 GitHub Release。
+检查后将 [`release/`](../release/) 下的四个平台包和校验清单一起提交、推送到 `master`，Skill 即可下载。
 
 ## 开发验证
 
@@ -36,6 +36,14 @@ sh scripts/download-release.sh "$RUN_ID"
 
 ```sh
 go test -gcflags="all=-l -N" ./...
+```
+
+验证真实 TRAE CLI 时，先确认同一用户已登录，并把 `TRAE_BIN` 设为 `traecli` 的绝对路径。测试使用隔离的前台服务和非 Git 目录，验证定时任务完成且重启后仍能查询结果：
+
+```sh
+make build
+AGENT_WAKE_BIN="$PWD/agent-wake" AGENT_WAKE_TRAE_BIN="$TRAE_BIN" \
+  go test -count=1 -gcflags="all=-l -N" -run '^TestRun$/^RealOnceSchedule$' ./cmd/agent-wake
 ```
 
 在隔离的 Linux 用户会话中，可运行 systemd 集成测试。它会注册临时实例，验证后停止并移除：

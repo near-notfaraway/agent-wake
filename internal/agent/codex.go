@@ -10,8 +10,9 @@ import (
 
 // Codex configures the Codex CLI adapter.
 type Codex struct {
-	Path string // Absolute path to the CLI executable.
-	Home string // Optional override for CODEX_HOME.
+	Path string   // Absolute path to the CLI executable.
+	Home string   // Optional override for CODEX_HOME.
+	Args []string // Validated event options for this attempt.
 }
 
 // Run invokes Codex and verifies the result from its terminal stream events.
@@ -28,7 +29,9 @@ func (c Codex) Run(ctx context.Context, workdir, prompt string) Outcome {
 	}
 	defer os.Remove(schema)
 
-	cmd := exec.CommandContext(ctx, c.Path, "exec", "--json", "--output-schema", schema, "-")
+	args := append([]string{"exec", "--json", "--skip-git-repo-check"}, c.Args...)
+	args = append(args, "--output-schema", schema, "-")
+	cmd := exec.CommandContext(ctx, c.Path, args...)
 	cmd.Dir = workdir
 	if c.Home != "" {
 		cmd.Env = append(cmd.Environ(), "CODEX_HOME="+c.Home)

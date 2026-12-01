@@ -25,6 +25,7 @@ type TriggerConfig struct {
 	CommandConfig             // Command used by condition and script rules.
 	IntervalSeconds int       `json:"interval_seconds,omitempty"` // Delay between command checks.
 	TokenHash       string    `json:"-"`                          // Digest of the webhook credential.
+	SystemTrigger             // Identity and delivery policy for system rules.
 }
 
 // parseTrigger merges and validates only the fields allowed for the selected source.
@@ -45,6 +46,9 @@ func parseTrigger(raw []byte, t TriggerConfig, mode string) (TriggerConfig, erro
 		fields["directory"], fields["glob"] = &t.Directory, &t.Glob
 	case "webhook":
 		fields["token"] = &token
+	case "system":
+		fields["event"], fields["bundle_id"], fields["executable"] = &t.Event, &t.BundleID, &t.Executable
+		fields["dedupe"], fields["on_start"], fields["timezone"] = &t.Dedupe, &t.OnStart, &zone
 	case "condition", "script":
 		if t.IntervalSeconds == 0 {
 			t.IntervalSeconds, t.TimeoutSeconds = 300, 30
@@ -52,12 +56,20 @@ func parseTrigger(raw []byte, t TriggerConfig, mode string) (TriggerConfig, erro
 		fields["command"], fields["args"] = &t.Command, &t.Args
 		fields["interval_seconds"], fields["timeout_seconds"] = &t.IntervalSeconds, &t.TimeoutSeconds
 	default:
-		return t, fmt.Errorf("expected schedule, file, webhook, condition or script")
+		return t, fmt.Errorf("expected schedule, file, webhook, condition, script or system")
 	}
 	if err := DecodeObject(raw, fields); err != nil {
 		return t, err
 	}
 	switch t.Type {
+	case "system":
+		if zone != nil {
+			if *zone == "" || *zone == "Local" {
+				return t, fmt.Errorf("timezone must be an IANA time zone")
+			}
+			t.Timezone = *zone
+		}
+		return t, t.SystemTrigger.validate(t.Timezone)
 	case "schedule":
 		if zone != nil {
 			if *zone == "" || *zone == "Local" {

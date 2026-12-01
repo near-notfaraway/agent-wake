@@ -93,7 +93,7 @@ func TestServiceHooks(t *testing.T) {
 			So(executions, ShouldHaveLength, 1)
 		})
 		Convey("paused rules conflict", func() {
-			_, err := db.ManageEvent(e.ID, "pause", nil, time.Now())
+			_, err := db.ManageEvent(e.ID, "pause", nil, time.Now(), nil)
 			So(err, ShouldBeNil)
 			So(request("POST", path, "Bearer secret", `{"source_id":"x"}`).Code, ShouldEqual, 409)
 		})

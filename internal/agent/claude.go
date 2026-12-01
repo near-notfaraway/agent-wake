@@ -9,8 +9,9 @@ import (
 
 // Claude configures the Claude Code CLI adapter.
 type Claude struct {
-	Path      string // Absolute path to the CLI executable.
-	ConfigDir string // Optional override for CLAUDE_CONFIG_DIR.
+	Path      string   // Absolute path to the CLI executable.
+	ConfigDir string   // Optional override for CLAUDE_CONFIG_DIR.
+	Args      []string // Validated event options for this attempt.
 }
 
 // Run invokes Claude Code and verifies its terminal result.
@@ -21,7 +22,8 @@ func (c Claude) Run(ctx context.Context, workdir, prompt string) Outcome {
 	if !filepath.IsAbs(c.Path) || !filepath.IsAbs(workdir) || (c.ConfigDir != "" && !filepath.IsAbs(c.ConfigDir)) {
 		return outcome(NeedsUser, "absolute_paths_required")
 	}
-	cmd := exec.CommandContext(ctx, c.Path, "-p", "--output-format", "stream-json", "--verbose", "--json-schema", resultSchema)
+	args := append([]string{"-p", "--output-format", "stream-json", "--verbose", "--json-schema", resultSchema}, c.Args...)
+	cmd := exec.CommandContext(ctx, c.Path, args...)
 	cmd.Dir = workdir
 	if c.ConfigDir != "" {
 		cmd.Env = append(cmd.Environ(), "CLAUDE_CONFIG_DIR="+c.ConfigDir)

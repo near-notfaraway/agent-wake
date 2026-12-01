@@ -67,13 +67,18 @@ func run(args []string, stdin io.Reader) (any, error) {
 		return nil, invalid(err.Error())
 	}
 	if len(args) < 2 {
-		return nil, invalid("expected a service, event, or execution command")
+		return nil, invalid("expected a service, event, execution, or system command")
 	}
 	args, command := args[2:], args[0]+" "+args[1]
 	method, path := http.MethodGet, ""
 	q := url.Values{}
 	var body []byte
 	switch command {
+	case "system capabilities":
+		if len(args) != 0 {
+			return nil, invalid("expected system capabilities")
+		}
+		path = "/system/capabilities"
 	case "service start", "service stop", "service status":
 		if runtime.GOOS == "linux" {
 			return systemdService(command[len("service "):], *dir, args)
@@ -177,10 +182,6 @@ func validID(id string) bool { return id != "" && id[0] != '-' }
 func runnerFlags(f *flag.FlagSet, runners *wake.Runners) {
 	f.StringVar(&runners.TRAE.Path, "trae-bin", "", "Absolute path to the TRAE executable")
 	f.StringVar(&runners.TRAE.Home, "trae-home", "", "Override TRAE_HOME")
-	f.Func("trae-arg", "Trusted option for TRAE exec; may be repeated", func(value string) error {
-		runners.TRAE.Args = append(runners.TRAE.Args, value)
-		return nil
-	})
 	f.StringVar(&runners.Codex.Path, "codex-bin", "", "Absolute path to the Codex executable")
 	f.StringVar(&runners.Codex.Home, "codex-home", "", "Override CODEX_HOME")
 	f.StringVar(&runners.Claude.Path, "claude-bin", "", "Absolute path to the Claude Code executable")

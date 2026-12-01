@@ -5,10 +5,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"runtime"
 	"time"
 
 	"agent-wake/internal/wake/config"
 	"agent-wake/internal/wake/store"
+	"agent-wake/internal/wake/trigger"
 )
 
 const MaxEventBytes = 64 << 10
@@ -61,10 +63,20 @@ func (s *service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *service) handle(r *http.Request) (any, error) {
 	id := r.URL.Query().Get("id")
 	switch r.Method + " " + r.URL.Path {
+	case "GET /system/capabilities":
+		if s.system == nil {
+			return nil, &Problem{"service_unavailable", "system listener is not initialized"}
+		}
+		return s.system.Capability(), nil
 	case "GET /event":
-		return s.store.GetEvent(r.Context(), id)
+		e, err := s.store.GetEvent(r.Context(), id)
+		return s.withTriggerStatus(e), err
 	case "GET /events":
-		return s.store.ListEvents(r.Context())
+		events, err := s.store.ListEvents(r.Context())
+		for i := range events {
+			events[i] = s.withTriggerStatus(events[i])
+		}
+		return events, err
 	case "GET /executions":
 		return s.store.ListExecutions(r.Context(), r.URL.Query().Get("event_id"))
 	case "GET /execution":
@@ -83,7 +95,7 @@ func (s *service) handle(r *http.Request) (any, error) {
 		if s.closing {
 			return nil, &Problem{"service_unavailable", "service is shutting down"}
 		}
-		return s.store.ManageEvent(id, r.URL.Path[len("/event/"):], nil, time.Now())
+		return s.changeEvent(id, r.URL.Path[len("/event/"):], nil)
 	default:
 		return nil, &Problem{"invalid_argument", "unsupported operation"}
 	}
@@ -102,7 +114,7 @@ func (s *service) saveEvent(r *http.Request, id string) (any, error) {
 	}
 	if r.URL.Path == "/event/update" {
 		defer s.mu.Unlock()
-		return s.store.ManageEvent(id, "update", raw, time.Now())
+		return s.changeEvent(id, "update", raw)
 	}
 	s.mu.Unlock()
 	cfg, err := config.Parse(raw)
@@ -118,7 +130,52 @@ func (s *service) saveEvent(r *http.Request, id string) (any, error) {
 	if !cfg.Trigger.At.IsZero() && !cfg.Trigger.At.After(now) {
 		return nil, &Problem{"invalid_argument", "at must be in the future"}
 	}
-	return s.store.CreateEvent(cfg, now)
+	if err := s.checkTrigger(cfg.Trigger); err != nil {
+		return nil, err
+	}
+	e, err := s.store.CreateEvent(cfg, now)
+	if err == nil && s.system != nil {
+		s.system.Apply(e)
+	}
+	return s.withTriggerStatus(e), err
+}
+
+func (s *service) changeEvent(id, action string, raw []byte) (store.Event, error) {
+	e, err := s.store.ManageEvent(id, action, raw, time.Now(), s.checkTrigger)
+	if err == nil && s.system != nil {
+		s.system.Apply(e)
+	}
+	return s.withTriggerStatus(e), err
+}
+
+func (s *service) withTriggerStatus(e store.Event) store.Event {
+	if s.system != nil && e.Config.Trigger.Type == "system" && e.Status == "enabled" {
+		if !trigger.SystemSupported() || e.Config.Trigger.Platform() != runtime.GOOS {
+			e.TriggerStatus = "unsupported"
+		} else {
+			e.TriggerStatus = s.system.RuleStatus(e.ID, e.Revision)
+		}
+	}
+	return e
+}
+
+func (s *service) checkTrigger(t config.TriggerConfig) error {
+	if t.Type != "system" {
+		return nil
+	}
+	if t.Platform() != runtime.GOOS {
+		return &Problem{"invalid_argument", "system application identity must match the service platform"}
+	}
+	if s.system == nil {
+		return &Problem{"service_unavailable", "system listener is not initialized"}
+	}
+	if !trigger.SystemSupported() {
+		return &Problem{"invalid_argument", "system application events are not implemented on " + runtime.GOOS}
+	}
+	if err := trigger.CheckSystemListener(); err != nil {
+		return &Problem{"service_unavailable", err.Error()}
+	}
+	return nil
 }
 
 // requestProblem translates a rejected storage operation to the existing API error.

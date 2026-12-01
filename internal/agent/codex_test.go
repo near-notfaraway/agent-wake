@@ -61,11 +61,11 @@ func TestCodexRun(t *testing.T) {
 			dir, home := t.TempDir(), t.TempDir()
 			t.Setenv("CODEX_HOME", "not-the-configured-directory")
 			bin := fixture(t, `
-[ "$#" -eq 5 ]
-[ "$1 $2 $3 $5" = 'exec --json --output-schema -' ]
-[ "$(stat -c %a "$4" 2>/dev/null || stat -f %Lp "$4")" = 600 ]
-test -s "$4"
-printf '%s' "$4" > schema-path
+[ "$#" -eq 6 ]
+[ "$1 $2 $3 $4 $6" = 'exec --json --skip-git-repo-check --output-schema -' ]
+[ "$(stat -c %a "$5" 2>/dev/null || stat -f %Lp "$5")" = 600 ]
+test -s "$5"
+printf '%s' "$5" > schema-path
 printf '%s' "$CODEX_HOME" > home
 cat > prompt
 `+emit(okMessage)+emit(done))

@@ -28,9 +28,9 @@ func TestStoreRecordCondition(t *testing.T) {
 		_, err = db.db.Exec(`DROP TRIGGER fail_condition`)
 		So(err, ShouldBeNil)
 		So(db.RecordCondition(e, now, true), ShouldBeNil)
-		_, err = db.ManageEvent(e.ID, "pause", nil, now)
+		_, err = db.ManageEvent(e.ID, "pause", nil, now, nil)
 		So(err, ShouldBeNil)
-		_, err = db.ManageEvent(e.ID, "resume", nil, now)
+		_, err = db.ManageEvent(e.ID, "resume", nil, now, nil)
 		So(err, ShouldBeNil)
 		So(db.RecordCondition(e, now, false), ShouldBeNil)
 		var value bool

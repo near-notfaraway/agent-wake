@@ -20,14 +20,25 @@ JSON
 | 触发类型 | `trigger` 示例或参数 |
 | --- | --- |
 | `schedule` | `once` 用 `{"type":"schedule","at":"2030-12-01T09:00:00+08:00"}`；`repeat` 用 `{"type":"schedule","cron":"30 9 * * 1-5","timezone":"Asia/Shanghai"}`（五字段 cron）。 |
-| `file` | `{"type":"file","directory":"/Users/example/inbox","glob":"*.txt"}`。先建立基线，再观察目录内匹配的普通文件新增或变化，不递归。 |
-| `webhook` | 配置 `type` 和保密的 `token`，服务需启用 `--webhook-port`。调用方用 Bearer token 向 `http://127.0.0.1:<端口>/v1/hooks/<事件ID>` 发 POST。令牌只在创建或轮换时作为输入，不放入命令参数或普通结果摘要。 |
-| `condition` | `{"type":"condition","command":"/usr/bin/test","args":["-f","ready.txt"]}`。首次成立或从不成立变为成立时触发，退出码 0 为成立、1 为不成立。 |
-| `script` | `{"type":"script","command":"/Users/example/bin/check-ready"}`。退出码 0 且标准输出为空时不触发；有输出时必须是一个合法的触发 JSON 对象。 |
+| `file` | `{"type":"file","directory":"/Users/example/inbox","glob":"*.txt"}`。先建立基线，只观察匹配的普通文件，不递归、不读符号链接。文件大小和修改时间稳定 2 秒后，记录相对路径和内容的 SHA-256。 |
+| `webhook` | 配置 `type` 和保密的 `token`，服务需启用 `--webhook-port`。调用方用 `Authorization: Bearer <令牌>` 向 `http://127.0.0.1:<端口>/v1/hooks/<事件ID>` 发 POST。服务只保存令牌摘要，查询、执行快照和通知不返回原令牌。 |
+| `condition` | `{"type":"condition","command":"/usr/bin/test","args":["-f","ready.txt"]}`。退出码 0 为成立、1 为不成立；首次成立或从不成立变为成立时触发。其他退出码及超时记为错误，保留上次有效状态。 |
+| `script` | `{"type":"script","command":"/Users/example/bin/check-ready"}`。退出码 0 且标准输出为空时不触发；有输出时必须是一个触发 JSON 对象。非零退出、超时或非法输出只记触发错误。 |
+| `system` | `{"type":"system","event":"application.launch","bundle_id":"com.spotify.client"}`。支持 `application.launch` 和 `application.terminate`；macOS 用 `bundle_id`，Linux 用 `executable`（实际可执行文件的绝对路径）。需要单独构建监听器。 |
 
-Webhook 和脚本载荷格式为 `{"source_id":"ready-1","context":{"label":"ready"}}`。`source_id` 必填，`context` 可省略；载荷不能指定 Agent 指令或执行命令。条件和脚本使用可信可执行文件的绝对路径，在 `work_dir` 中直接运行；`args` 是独立参数。可设置 `interval_seconds` 和 `timeout_seconds`，默认分别为 300 和 30。
+`at` 接受 RFC 3339 或无偏移量的本地日期时间。`trigger.timezone` 可指定 IANA 时区，默认使用本机时区。夏令时回拨造成一次性时间有两个解释时，须写明偏移量；跳时中不存在的一次性时间会被拒绝。周期日程跳过不存在的时间，回拨时的两次时间按各自 UTC 时刻登记。
+
+Webhook 和脚本只接受 `{"source_id":"ready-1","context":{"label":"ready"}}`：`source_id` 是非空标识，`context` 是可选对象，载荷总大小不超过 64 KiB。载荷不能指定命令、Agent 参数或任务指令。Webhook 新登记返回 `202`，去重返回 `200`，均携带 `data.execution_id`。请求无效、令牌不符、事件不存在、超限分别返回 `400`、`401`、`404`、`413`；暂停或配置版本冲突返回 `409`，无法提交时返回 `503`。
+
+条件和脚本在 `work_dir` 中直接运行可信可执行文件的绝对路径，`args` 是独立参数，不经 shell 拼接。服务启动或规则生效后开始检查，默认 `interval_seconds` 为 300、`timeout_seconds` 为 30。两类检查共用 4 个并发槽，槽满时等待后续轮询，检查完成后再计算下次时间。修改条件事件的工作目录、触发类型、命令或参数会重建基线；只改指令或轮询间隔保留基线。触发上下文只作为数据传给 Agent，不能代替 CLI 本身的权限约束。
+
+`system` 的 `repeat` 事件必须在创建时设 `dedupe_after_finish: true`。`trigger.dedupe` 默认 `occurrence`，也可设为 `day` 并用 `trigger.timezone` 指定时区。`on_start` 默认 `ignore`；只有 macOS 的 `application.launch` 可设为 `today`，用于补登记当天已启动且仍在运行的应用。创建前用 `system capabilities` 核对采集器，创建后用 `event get` 确认 `trigger_status` 为 `listening`。
 
 可选字段包括 `attempt_timeout_seconds`（默认 1800）、`retry_count`（额外重试次数，默认 3）、`retry_interval_seconds`（默认 300）、`dedupe_after_finish`（仅 `repeat` 可启用），以及 `notification` 和用于跟进事件的 `parent_execution_id`。通知可用 `{"command":"/Users/example/bin/notify","args":[]}`，可加 `when` 选择状态。配置不接受未知字段或 `null`。
+
+同一来源标识已有活跃执行时不会重复登记；`repeat` 可用 `dedupe_after_finish: true` 将去重范围扩展到已结束的执行。
+
+四种 Agent 都支持通过 `agent_args` 指定模型，例如 `["--model=模型名"]` 或 `["--model", "模型名"]`。TRAE 和 Codex 还支持 `--ephemeral`，Claude Code 支持 `--no-session-persistence`。`agent` 和 `agent_args` 随执行快照保存，修改只影响后续登记，重试和接续继续使用原快照。用 `[]` 清空参数。
 
 更新用补丁 JSON。`mode`、`dedupe_after_finish` 和 `parent_execution_id` 只能在创建时设置。保持原触发类型时只传变化的字段；更换触发类型时传新类型所需的全部参数。关闭通知用 `{"notification":false}`。下例只调整周期事件的触发时间：
 
@@ -36,6 +47,14 @@ Webhook 和脚本载荷格式为 `{"source_id":"ready-1","context":{"label":"rea
 {"trigger":{"cron":"0 10 * * 1-5","timezone":"Asia/Shanghai"}}
 JSON
 ```
+
+## 通知与跟进
+
+缺省不发通知。默认在完成、重试耗尽（含结果不明）或需要用户处理时发送；`when` 可选 `completed`、`failed`、`unknown`、`needs_user` 或 `canceled`。
+
+通知命令从 stdin 读取 `notification_id`、`event_id`、`execution_id`、`status`、`summary`、`artifacts`。退出码 0 表示成功，非零和超时只重试通知，重试间隔 5 分钟，最多重试 3 次。默认超时 30 秒，可用 `notification.timeout_seconds` 修改。发送完成但结果尚未保存时服务异常退出，可能导致重发，接收方应按 `notification_id` 去重。
+
+显式创建跟进事件时设置 `parent_execution_id`。服务把原事件 ID、原执行 ID 以及创建时已有的摘要和产物引用保存为快照，并传给跟进任务。跟进有独立的触发规则，修改、暂停或取消它不会改变原执行。
 
 ## 通知发送验证
 

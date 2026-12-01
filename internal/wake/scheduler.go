@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"agent-wake/internal/agent"
+	"agent-wake/internal/wake/config"
 	"agent-wake/internal/wake/sleep"
 	"agent-wake/internal/wake/store"
 )
@@ -85,13 +86,13 @@ func (s *service) dispatch(ctx context.Context, now time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(detail.Snapshot.TimeoutSeconds)*time.Second)
 	job := &running{id: id, cancel: cancel, done: make(chan struct{})}
 	s.active[id] = job
-	go s.run(ctx, job, detail.Snapshot.Agent, detail.Snapshot.WorkDir, prompt)
+	go s.run(ctx, job, detail.Snapshot, prompt)
 	return nil
 }
 
-func (s *service) run(ctx context.Context, r *running, name, dir, prompt string) {
+func (s *service) run(ctx context.Context, r *running, cfg config.Config, prompt string) {
 	defer r.cancel()
-	out := attemptResult(s.runners.run(ctx, name, dir, prompt))
+	out := attemptResult(s.runners.run(ctx, cfg, prompt))
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer close(r.done)

@@ -17,6 +17,7 @@ type Config struct {
 	Name                 string              `json:"name"`                          // Display name of the rule.
 	Mode                 string              `json:"mode"`                          // Whether the rule is one-shot or recurring.
 	Agent                string              `json:"agent"`                         // Adapter selected for the run.
+	AgentArgs            []string            `json:"agent_args,omitempty"`          // Optional event-level CLI arguments.
 	Instructions         string              `json:"instructions"`                  // Task supplied to the Agent.
 	WorkDir              string              `json:"work_dir"`                      // Directory for checks and execution.
 	Trigger              TriggerConfig       `json:"trigger"`                       // Source of eligible executions.
@@ -52,7 +53,7 @@ func Merge(data []byte, cfg Config, update bool) (Config, error) {
 	var trigger, notification json.RawMessage
 	var workDir, parentID *string
 	fields := map[string]any{
-		"name": &cfg.Name, "agent": &cfg.Agent,
+		"name": &cfg.Name, "agent": &cfg.Agent, "agent_args": &cfg.AgentArgs,
 		"instructions": &cfg.Instructions, "work_dir": &workDir,
 		"trigger": &trigger, "attempt_timeout_seconds": &cfg.TimeoutSeconds,
 		"retry_count": &cfg.RetryCount, "retry_interval_seconds": &cfg.RetryIntervalSeconds,
@@ -82,6 +83,9 @@ func Merge(data []byte, cfg Config, update bool) (Config, error) {
 	case "trae", "codex", "claude", "doubao":
 	default:
 		return cfg, fmt.Errorf("expected agent trae, codex, claude or doubao")
+	}
+	if err := validateAgentArgs(cfg.Agent, cfg.AgentArgs); err != nil {
+		return cfg, err
 	}
 	if cfg.Mode == "once" && cfg.DedupeAfterFinish {
 		return cfg, fmt.Errorf("dedupe_after_finish applies only to repeat events")
@@ -121,7 +125,49 @@ func Merge(data []byte, cfg Config, update bool) (Config, error) {
 		return cfg, fmt.Errorf("trigger: %w", err)
 	}
 	cfg.Trigger = t
+	if t.Type == "system" && cfg.Mode == "repeat" && !cfg.DedupeAfterFinish {
+		return cfg, fmt.Errorf("repeat system events require dedupe_after_finish: true")
+	}
 	return cfg, nil
+}
+
+// validateAgentArgs allows event options that preserve the runner's output and permission contract.
+func validateAgentArgs(agent string, args []string) error {
+	seen := make(map[string]bool)
+	for i := 0; i < len(args); i++ {
+		flag, value, joined := strings.Cut(args[i], "=")
+		switch flag {
+		case "--model":
+			if !joined && i+1 < len(args) {
+				i++
+				value = args[i]
+			}
+			if strings.TrimSpace(value) == "" || strings.HasPrefix(value, "-") || strings.ContainsRune(value, 0) {
+				return fmt.Errorf("agent_args: --model requires a model name")
+			}
+		case "--ephemeral":
+			if agent != "trae" && agent != "codex" {
+				return fmt.Errorf("agent_args: --ephemeral is supported only for trae and codex")
+			}
+			if joined {
+				return fmt.Errorf("agent_args: --ephemeral takes no value")
+			}
+		case "--no-session-persistence":
+			if agent != "claude" {
+				return fmt.Errorf("agent_args: --no-session-persistence is supported only for claude")
+			}
+			if joined {
+				return fmt.Errorf("agent_args: --no-session-persistence takes no value")
+			}
+		default:
+			return fmt.Errorf("agent_args: unsupported CLI option for %s", agent)
+		}
+		if seen[flag] {
+			return fmt.Errorf("agent_args: duplicate option %s", flag)
+		}
+		seen[flag] = true
+	}
+	return nil
 }
 
 // ParentSnapshot preserves the completed work available to a follow-up execution.

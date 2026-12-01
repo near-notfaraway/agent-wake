@@ -257,19 +257,19 @@ func (f fixture) waitExecution(eventID, status string, deadline time.Time) json.
 }
 
 func TestRunnerFlags(t *testing.T) {
-	Convey("All adapter options and repeated TRAE arguments survive flag parsing", t, func() {
+	Convey("Service flags configure adapter locations but do not accept TRAE task options", t, func() {
 		f := flags("fixture")
 		var r wake.Runners
 		runnerFlags(f, &r)
-		So(f.Parse([]string{"--trae-bin=/trae", "--trae-home=/home", "--trae-arg=--first", "--trae-arg=literal",
+		So(f.Parse([]string{"--trae-bin=/trae", "--trae-home=/home",
 			"--codex-bin=/codex", "--codex-home=/codex-home", "--claude-bin=/claude", "--claude-config-dir=/claude-home"}), ShouldBeNil)
 		So(r.TRAE.Path, ShouldEqual, "/trae")
 		So(r.TRAE.Home, ShouldEqual, "/home")
-		So(r.TRAE.Args, ShouldResemble, []string{"--first", "literal"})
 		So(r.Codex.Path, ShouldEqual, "/codex")
 		So(r.Codex.Home, ShouldEqual, "/codex-home")
 		So(r.Claude.Path, ShouldEqual, "/claude")
 		So(r.Claude.ConfigDir, ShouldEqual, "/claude-home")
+		So(f.Parse([]string{"--trae-arg=--ephemeral"}), ShouldNotBeNil)
 	})
 }
 
@@ -395,20 +395,21 @@ func TestRun(t *testing.T) {
 			doubao := filepath.Join(f.work, "doubao fixture")
 			So(os.WriteFile(codex, []byte(`#!/bin/sh
 set -eu
-[ "$1 $2 $3 $5" = 'exec --json --output-schema -' ]
-test -s "$4"
+[ "$1 $2 $3 $4 $5 $6 $8" = 'exec --json --skip-git-repo-check --model=fixture --ephemeral --output-schema -' ]
+test -s "$7"
 case "$(cat)" in *scheduled_at*"$TASK_MARKER"*|*"$TASK_MARKER"*scheduled_at*) ;; *) exit 2;; esac
 printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\"status\":\"completed\",\"summary\":\"codex fixture\",\"artifacts\":[]}"}}' '{"type":"turn.completed"}'
 `), 0700), ShouldBeNil)
 			So(os.WriteFile(claude, []byte(`#!/bin/sh
 set -eu
 [ "$1 $2 $3 $4 $5" = '-p --output-format stream-json --verbose --json-schema' ]
+[ "$7 $8" = '--model=fixture --no-session-persistence' ]
 case "$(cat)" in *scheduled_at*"$TASK_MARKER"*|*"$TASK_MARKER"*scheduled_at*) ;; *) exit 2;; esac
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"structured_output":{"status":"completed","summary":"claude fixture","artifacts":[]}}'
 `), 0700), ShouldBeNil)
 			So(os.WriteFile(doubao, []byte(`#!/bin/sh
 set -eu
-[ "$*" = '--output-format json -p -' ]
+[ "$*" = '--model fixture --output-format json -p -' ]
 case "$(cat)" in *scheduled_at*"$TASK_MARKER"*|*"$TASK_MARKER"*scheduled_at*) ;; *) exit 2;; esac
 printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":{"type":"text","content":"{\"status\":\"completed\",\"summary\":\"doubao fixture\",\"artifacts\":[]}"}}'
 `), 0700), ShouldBeNil)
@@ -418,9 +419,17 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":{"
 			f.start()
 			at := time.Now().Add(1500 * time.Millisecond)
 			names := []string{"codex", "claude", "doubao", "trae"}
+			options := map[string]string{
+				"codex":  `["--model=fixture","--ephemeral"]`,
+				"claude": `["--model=fixture","--no-session-persistence"]`,
+				"doubao": `["--model=fixture"]`,
+			}
 			ids := make([]string, 0, len(names))
 			for _, name := range names {
 				input := strings.Replace(f.event(at.Format(time.RFC3339Nano), "fixed local fixture"), `"agent":"trae"`, fmt.Sprintf(`"agent":%q`, name), 1)
+				if args := options[name]; args != "" {
+					input = strings.Replace(input, `"instructions":`, `"agent_args":`+args+`,"instructions":`, 1)
+				}
 				ids = append(ids, field(t, f.ok(input, "event", "create", "--file", "-"), "event_id"))
 			}
 			f.rejected("invalid_argument", `{"agent":"other"}`, "event", "update", ids[0], "--file", "-")
@@ -437,6 +446,7 @@ printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":{"
 					So(raw, ShouldContainSubstring, "runner_not_configured")
 				} else {
 					So(raw, ShouldContainSubstring, fmt.Sprintf(`"summary":"%s fixture"`, name))
+					So(raw, ShouldContainSubstring, `"agent_args":`+options[name])
 				}
 			}
 		})
@@ -627,6 +637,27 @@ printf '%s\n' '{"type":"error","message":"stream disconnected before completion"
 		})
 	})
 
+	t.Run("EventAgentArgs", func(t *testing.T) {
+		Convey("Event arguments reach TRAE and are saved with the execution", t, func() {
+			f := newFixture(t)
+			raw, err := os.ReadFile(f.bin)
+			So(err, ShouldBeNil)
+			script := strings.Replace(string(raw), "prompt=$(cat)", `
+[ "$3 $4 $5 $6" = '--skip-git-repo-check --model=fixture --ephemeral --output-schema' ]
+prompt=$(cat)`, 1)
+			So(os.WriteFile(f.bin, []byte(script), 0700), ShouldBeNil)
+			f.start()
+			at := time.Now().Add(time.Second)
+			rawEvent := strings.Replace(f.event(at.Format(time.RFC3339Nano), "test"), `"agent":"trae"`,
+				`"agent":"trae","agent_args":["--model=fixture","--ephemeral"]`, 1)
+			id := field(t, f.ok(rawEvent, "event", "create", "--file", "-"), "event_id")
+			run := f.waitExecution(id, "completed", at.Add(3*time.Second))
+			f.ok(`{"agent_args":[]}`, "event", "update", id, "--file", "-")
+			got := f.ok("", "execution", "get", field(t, run, "execution_id"))
+			So(string(got), ShouldContainSubstring, `"agent_args":["--model=fixture","--ephemeral"]`)
+		})
+	})
+
 	t.Run("CreateRejectsUnsupportedAndNull", func(t *testing.T) {
 		Convey("CreateRejectsUnsupportedAndNull", t, func() {
 			f := newFixture(t)
@@ -636,6 +667,12 @@ printf '%s\n' '{"type":"error","message":"stream disconnected before completion"
 				strings.Replace(base, `"name":"once"`, `"name":null`, 1),
 				strings.Replace(base, `"name":"once"`, `"name":"once","retry_count":-1`, 1),
 				strings.Replace(base, `"name":"once"`, `"name":"once","trae_args":[]`, 1),
+				strings.Replace(base, `"agent":"trae"`, `"agent":"trae","agent_args":null`, 1),
+				strings.Replace(base, `"agent":"trae"`, `"agent":"trae","agent_args":["--output-schema=/tmp/other"]`, 1),
+				strings.Replace(base, `"agent":"trae"`, `"agent":"trae","agent_args":["--model","--json"]`, 1),
+				strings.Replace(base, `"agent":"trae"`, `"agent":"doubao","agent_args":["--ephemeral"]`, 1),
+				strings.Replace(base, `"agent":"trae"`, `"agent":"claude","agent_args":["--ephemeral"]`, 1),
+				strings.Replace(base, `"agent":"trae"`, `"agent":"codex","agent_args":["--sandbox=danger-full-access"]`, 1),
 				strings.Replace(base, `"trigger":{`, `"trigger":{"timezone":null,`, 1),
 				strings.Replace(base, `"trigger":{`, `"trigger":{"cron":"* * * * *",`, 1),
 				strings.Replace(base, `"trigger":{`, `"trigger":{"type":"schedule",`, 1),
@@ -908,20 +945,27 @@ printf '%s\n' '{"type":"error","message":"stream disconnected before completion"
 				t.Fatal("real smoke requires absolute paths for both CLI binaries")
 			}
 			f := newFixture(t)
-			f.cli, f.bin = bin, trae
+			f.cli = bin
+			t.Setenv("AGENT_WAKE_TRAE_SMOKE_EXECUTABLE", trae)
+			if err := os.WriteFile(f.bin, []byte(`#!/bin/sh
+set -eu
+[ "$1" = exec ]
+shift
+exec "$AGENT_WAKE_TRAE_SMOKE_EXECUTABLE" exec --sandbox read-only --ignore-user-config --ignore-rules "$@"
+`), 0700); err != nil {
+				t.Fatal(err)
+			}
 			home := filepath.Join(filepath.Dir(f.dir), "trae-home")
 			if err := os.Mkdir(home, 0700); err != nil {
 				t.Fatal(err)
 			}
-			f.foreground = []string{
-				"--trae-home", home, "--trae-arg=--sandbox", "--trae-arg=read-only", "--trae-arg=--ephemeral",
-				"--trae-arg=--skip-git-repo-check", "--trae-arg=--ignore-user-config", "--trae-arg=--ignore-rules",
-			}
+			f.foreground = []string{"--trae-home", home}
 			stop := f.start()
 			at := time.Now().Add(time.Second)
 			instructions := "Do not use tools, inspect files, or change anything. Return only the result object: " +
 				`{"status":"completed","summary":"agent-wake-m2-smoke","artifacts":[]}`
-			event := strings.Replace(f.event(at.Format(time.RFC3339Nano), instructions), `"mode":"once"`, `"mode":"once","attempt_timeout_seconds":60`, 1)
+			event := strings.Replace(f.event(at.Format(time.RFC3339Nano), instructions), `"mode":"once"`,
+				`"mode":"once","attempt_timeout_seconds":60,"agent_args":["--ephemeral"]`, 1)
 			eventID := field(t, f.ok(event, "event", "create", "--file", "-"), "event_id")
 			var item json.RawMessage
 			waitUntil(t, time.Until(at.Add(10*time.Second)), func() bool {

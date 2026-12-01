@@ -30,6 +30,7 @@ Commands:
   service     Start, stop, or inspect the service
   event       Register and manage events
   execution   Inspect, continue, or stop executions
+  system      Inspect native trigger support
 
 For help, run agent-wake help [command [subcommand]] or add -h or --help.
 Global options:
@@ -44,6 +45,8 @@ Global options:
 		text = usagePrefix + "event <create|update|get|list|pause|resume|cancel>\n"
 	case "execution":
 		text = usagePrefix + "execution <get|list|continue|stop>\n"
+	case "system", "system capabilities":
+		text = usagePrefix + "system capabilities\n"
 	case "service start", "service stop", "service status", "service foreground":
 		f := flags(command)
 		if runtime.GOOS == "darwin" && command != "service foreground" {

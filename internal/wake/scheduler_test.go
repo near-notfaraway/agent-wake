@@ -173,7 +173,7 @@ func TestServiceRun(t *testing.T) {
 						BEGIN SELECT RAISE(ABORT,'finish fixture'); END`)
 					So(err, ShouldBeNil)
 				}
-				s.run(ctx, job, "trae", "/work", "prompt")
+				s.run(ctx, job, config.Config{Agent: "trae", WorkDir: "/work"}, "prompt")
 				So(ctx.Err(), ShouldEqual, context.Canceled)
 				select {
 				case <-job.done:
@@ -215,7 +215,7 @@ func TestServiceManageExecution(t *testing.T) {
 		defer cancel()
 		job := &running{id: id, cancel: cancel, done: make(chan struct{})}
 		s.active[id] = job
-		Mock(Runners.run).To(func(_ Runners, ctx context.Context, _, _, _ string) agent.Outcome {
+		Mock(Runners.run).To(func(_ Runners, ctx context.Context, _ config.Config, _ string) agent.Outcome {
 			<-ctx.Done()
 			var stopped bool
 			err := db.raw.QueryRow(`SELECT stop_requested FROM executions WHERE id=?`, id).Scan(&stopped)
@@ -224,7 +224,7 @@ func TestServiceManageExecution(t *testing.T) {
 			}
 			return agent.Outcome{Status: agent.Canceled}
 		}).Build()
-		go s.run(ctx, job, "trae", "/work", "prompt")
+		go s.run(ctx, job, config.Config{Agent: "trae", WorkDir: "/work"}, "prompt")
 		requestCtx, requestCancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer requestCancel()
 		detail, err := s.manageExecution(requestCtx, id, false, false)

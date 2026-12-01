@@ -29,14 +29,15 @@ func TestSystemdService(t *testing.T) {
 				t.Errorf("service cleanup: %v (%s)", err, out)
 			}
 		})
-		// The executable path and runner argument both need literal systemd escaping.
+		// Both paths need literal systemd escaping.
 		runner := filepath.Join(f.work, `TRAE fixture %n $HOME`)
 		raw, err := os.ReadFile(f.bin)
 		So(err, ShouldBeNil)
 		const literal = `literal %n $HOME "quoted" \ value`
-		script := strings.Replace(string(raw), "prompt=$(cat)", `[ "$3" = 'literal %n $HOME "quoted" \ value' ]`+"\nprompt=$(cat)", 1)
+		home := filepath.Join(f.work, literal)
+		script := strings.Replace(string(raw), "prompt=$(cat)", `[ "${TRAE_HOME##*/}" = '`+literal+`' ]`+"\nprompt=$(cat)", 1)
 		So(os.WriteFile(runner, []byte(script), 0700), ShouldBeNil)
-		start := []string{"service", "start", "--trae-bin", runner, "--trae-arg=" + literal}
+		start := []string{"service", "start", "--trae-bin", runner, "--trae-home", home}
 		So(field(t, f.ok("", "service", "status"), "status"), ShouldEqual, "stopped")
 
 		listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -55,7 +56,7 @@ func TestSystemdService(t *testing.T) {
 		enabled, err := exec.Command("systemctl", "--user", "is-enabled", target).Output()
 		So(err, ShouldBeNil)
 		So(strings.TrimSpace(string(enabled)), ShouldEqual, "enabled")
-		conflict, err := f.call("", append(append([]string(nil), start...), "--trae-arg=changed")...)
+		conflict, err := f.call("", append(append([]string(nil), start...), "--trae-home", f.work)...)
 		So(err, ShouldNotBeNil)
 		So(conflict.Error, ShouldNotBeNil)
 		So(conflict.Error.Code, ShouldEqual, "conflict")

@@ -69,7 +69,7 @@ func TestHelpRequested(t *testing.T) {
 		for _, args := range [][]string{{"-h"}, {"id", "--help"}, {"--confirm-exited", "-h"}, {"--file=value", "--help"}} {
 			So(helpRequested(args), ShouldBeTrue)
 		}
-		for _, args := range [][]string{nil, {"--file", "--help"}, {"--trae-arg", "-h"}, {"--", "--help"}} {
+		for _, args := range [][]string{nil, {"--file", "--help"}, {"--trae-home", "-h"}, {"--", "--help"}} {
 			So(helpRequested(args), ShouldBeFalse)
 		}
 	})

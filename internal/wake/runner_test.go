@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"agent-wake/internal/agent"
+	"agent-wake/internal/wake/config"
 	. "github.com/bytedance/mockey"
 	. "github.com/smartystreets/goconvey/convey"
 )
@@ -18,7 +19,7 @@ func TestRunnersValidate(t *testing.T) {
 		file := filepath.Join(t.TempDir(), "not-executable")
 		So(os.WriteFile(file, nil, 0600), ShouldBeNil)
 		for _, r := range []Runners{
-			{}, {TRAE: agent.TRAE{Args: []string{"x"}}},
+			{}, {TRAE: agent.TRAE{Home: "/tmp"}},
 			{Codex: agent.Codex{Home: "/tmp"}}, {Claude: agent.Claude{ConfigDir: "/tmp"}},
 			{TRAE: agent.TRAE{Path: "relative"}}, {Codex: agent.Codex{Path: file}},
 			{Claude: agent.Claude{Path: t.TempDir()}}, {TRAE: agent.TRAE{Path: file + "/missing"}},
@@ -46,9 +47,10 @@ func TestRunnersRun(t *testing.T) {
 		Mock(agent.Codex.Run).Return(agent.Outcome{Status: agent.Completed, Summary: "codex"}).Build()
 		Mock(agent.Claude.Run).Return(agent.Outcome{Status: agent.Completed, Summary: "claude"}).Build()
 		for _, name := range []string{"trae", "codex", "claude"} {
-			So(r.run(ctx, name, "/work", "literal").Summary, ShouldEqual, name)
-			So((Runners{}).run(ctx, name, "", "").Reason, ShouldEqual, "runner_not_configured")
+			cfg := config.Config{Agent: name, WorkDir: "/work"}
+			So(r.run(ctx, cfg, "literal").Summary, ShouldEqual, name)
+			So((Runners{}).run(ctx, cfg, "").Reason, ShouldEqual, "runner_not_configured")
 		}
-		So(r.run(ctx, "other", "", "").Status, ShouldEqual, agent.NeedsUser)
+		So(r.run(ctx, config.Config{Agent: "other"}, "").Status, ShouldEqual, agent.NeedsUser)
 	})
 }

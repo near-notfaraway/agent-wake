@@ -25,15 +25,6 @@ func foregroundProgram(dir string, runners wake.Runners, webhookPort int) ([]str
 	program := []string{executable, "--data-dir", dir, "service", "foreground"}
 	for _, option := range [][2]string{
 		{"--trae-bin", runners.TRAE.Path}, {"--trae-home", runners.TRAE.Home},
-	} {
-		if option[1] != "" {
-			program = append(program, option[:]...)
-		}
-	}
-	for _, arg := range runners.TRAE.Args {
-		program = append(program, "--trae-arg="+arg)
-	}
-	for _, option := range [][2]string{
 		{"--codex-bin", runners.Codex.Path}, {"--codex-home", runners.Codex.Home},
 		{"--claude-bin", runners.Claude.Path}, {"--claude-config-dir", runners.Claude.ConfigDir},
 		{"--doubao-bin", runners.Doubao.Path},

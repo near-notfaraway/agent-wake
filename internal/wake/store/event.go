@@ -14,16 +14,17 @@ import (
 
 // Event describes a saved rule and its current trigger state.
 type Event struct {
-	ID           string        `json:"event_id"`                // Stable rule ID.
-	Config       config.Config `json:"config"`                  // Saved rule configuration.
-	Status       string        `json:"status"`                  // Current user-visible state.
-	NextAt       *time.Time    `json:"next_at"`                 // Next scheduled occurrence.
-	MissedAt     *time.Time    `json:"missed_at,omitempty"`     // Most recent missed occurrence.
-	Revision     int64         `json:"revision"`                // Version checked at trigger registration.
-	MissedReason string        `json:"missed_reason,omitempty"` // Reason the latest occurrence was missed.
-	TriggerError string        `json:"trigger_error,omitempty"` // Latest check error for this revision.
-	consumed     bool          // Whether a once rule has been used.
-	FileEpoch    int64         `json:"-"` // Version of the file watch baseline.
+	ID            string        `json:"event_id"`                 // Stable rule ID.
+	Config        config.Config `json:"config"`                   // Saved rule configuration.
+	Status        string        `json:"status"`                   // Current user-visible state.
+	NextAt        *time.Time    `json:"next_at"`                  // Next scheduled occurrence.
+	MissedAt      *time.Time    `json:"missed_at,omitempty"`      // Most recent missed occurrence.
+	Revision      int64         `json:"revision"`                 // Version checked at trigger registration.
+	MissedReason  string        `json:"missed_reason,omitempty"`  // Reason the latest occurrence was missed.
+	TriggerError  string        `json:"trigger_error,omitempty"`  // Latest check error for this revision.
+	TriggerStatus string        `json:"trigger_status,omitempty"` // Live subscription state, when available.
+	consumed      bool          // Whether a once rule has been used.
+	FileEpoch     int64         `json:"-"` // Version of the file watch baseline.
 }
 
 // CreateEvent saves a rule and captures its parent execution when requested.
@@ -159,8 +160,8 @@ func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 	return e, err
 }
 
-// ManageEvent applies a rule change together with any affected trigger state.
-func (s *Store) ManageEvent(id, action string, raw []byte, now time.Time) (Event, error) {
+// ManageEvent applies a rule change atomically and uses check, if provided, before changing a trigger or resuming a rule.
+func (s *Store) ManageEvent(id, action string, raw []byte, now time.Time, check func(config.TriggerConfig) error) (Event, error) {
 	var updated Event
 	err := transact(s.db, func(tx *sql.Tx) error {
 		e, err := scanEvent(tx.QueryRow(eventSelect+` WHERE e.id=?`, id))
@@ -183,6 +184,11 @@ func (s *Store) ManageEvent(id, action string, raw []byte, now time.Time) (Event
 			}
 			old, next := e.Config.Trigger, cfg.Trigger
 			if !reflect.DeepEqual(old, next) {
+				if check != nil {
+					if err := check(next); err != nil {
+						return err
+					}
+				}
 				if e.consumed {
 					return conflict("once event was already consumed")
 				}
@@ -225,6 +231,11 @@ func (s *Store) ManageEvent(id, action string, raw []byte, now time.Time) (Event
 		case "resume":
 			if e.Status != "paused" {
 				return conflict("only paused events can be resumed")
+			}
+			if check != nil {
+				if err := check(e.Config.Trigger); err != nil {
+					return err
+				}
 			}
 			if err := missSchedules(tx, now, "paused", `id=?`, id); err != nil {
 				return err

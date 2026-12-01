@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"unicode/utf8"
 )
 
 // Doubao configures the Doubao CLI adapter.
 type Doubao struct {
-	Path string // Absolute path to the executable.
+	Path string   // Absolute path to the executable.
+	Args []string // Validated event options for this attempt.
 }
 
 // Run executes one Doubao task and verifies both the CLI and task results.
@@ -26,7 +28,16 @@ func (d Doubao) Run(ctx context.Context, workdir, prompt string) Outcome {
 		return outcome(NeedsUser, "doubao_prompt_invalid")
 	}
 
-	cmd := exec.CommandContext(ctx, d.Path, "--output-format", "json", "-p", "-")
+	args := make([]string, 0, len(d.Args)+4)
+	for _, arg := range d.Args {
+		if model, joined := strings.CutPrefix(arg, "--model="); joined {
+			args = append(args, "--model", model)
+		} else {
+			args = append(args, arg)
+		}
+	}
+	args = append(args, "--output-format", "json", "-p", "-")
+	cmd := exec.CommandContext(ctx, d.Path, args...)
 	cmd.Dir = workdir
 	stdout, _, err := runCommand(cmd, prompt)
 	if out, stopped := interruption(ctx); stopped {

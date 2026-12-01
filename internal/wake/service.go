@@ -50,10 +50,11 @@ var errConflict = &Problem{"conflict", "a foreground service already owns this d
 
 // service coordinates requests, triggers and Agent processes.
 type service struct {
-	store   *store.Store // Durable state shared by the workers.
-	runners Runners      // Configured Agent adapters.
-	fatal   chan error   // Worker errors that require shutdown.
-	boot    string       // Boot identity saved with each attempt.
+	store   *store.Store         // Durable state shared by the workers.
+	runners Runners              // Configured Agent adapters.
+	fatal   chan error           // Worker errors that require shutdown.
+	boot    string               // Boot identity saved with each attempt.
+	system  *trigger.SystemWatch // Native application lifecycle observer.
 
 	mu      sync.Mutex          // Serializes dispatch, mutations and shutdown.
 	active  map[string]*running // Attempts the current process can cancel.
@@ -108,17 +109,28 @@ func Serve(ctx context.Context, dir string, runners Runners, webhookPort int, re
 	if err := db.Recover(started, boot); err != nil {
 		return fmt.Errorf("recover schedules: %w", err)
 	}
+	system := trigger.NewSystemWatch()
+	rules, err := db.ListSystemEvents(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return fmt.Errorf("load system rules: %w", err)
+	}
+	for _, rule := range rules {
+		system.Apply(rule)
+	}
 	if ready != nil {
 		if err := ready(); err != nil {
 			return fmt.Errorf("notify readiness: %w", err)
 		}
 	}
-	s := &service{store: db, runners: runners, boot: boot, active: make(map[string]*running), fatal: make(chan error, 2)}
+	s := &service{store: db, runners: runners, boot: boot, active: make(map[string]*running), fatal: make(chan error, 2), system: system}
 	server := &http.Server{
 		Handler: s, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, MaxHeaderBytes: 8 << 10,
 	}
 	server.SetKeepAlivesEnabled(false)
-	serving := make(chan error, 4)
+	serving := make(chan error, 5)
 	go func() { serving <- server.Serve(l) }()
 	var hooks *http.Server
 	if hookListener != nil {
@@ -135,7 +147,9 @@ func Serve(ctx context.Context, dir string, runners Runners, webhookPort int, re
 	watchLocalTriggers := func(ctx context.Context) error {
 		return trigger.Watch(ctx, s.store, logInternalError)
 	}
-	for _, watch := range []func(context.Context) error{watchLocalTriggers, s.watchNotifications} {
+	for _, watch := range []func(context.Context) error{watchLocalTriggers, s.watchNotifications, func(ctx context.Context) error {
+		return system.Run(ctx, db)
+	}} {
 		watches.Add(1)
 		go func() {
 			defer watches.Done()

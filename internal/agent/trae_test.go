@@ -45,7 +45,7 @@ func checkTRAEInvocation(t *testing.T) {
 	t.Setenv("TRAE_HOME", t.TempDir())
 	bin := fixture(t, `
 [ "$#" -eq 8 ]
-[ "$1 $2 $3 $4 $5 $6 $8" = 'exec --json --sandbox read-only --ephemeral --output-schema -' ]
+[ "$1 $2 $3 $4 $5 $6 $8" = 'exec --json --skip-git-repo-check --model=fixture --ephemeral --output-schema -' ]
 [ "$PWD" = "$TRAE_HOME/work" ]
 [ "$(stat -c %a "$7" 2>/dev/null || stat -f %Lp "$7")" = 600 ]
 test -s "$7"
@@ -57,7 +57,7 @@ cat > received
 		t.Fatal(err)
 	}
 	prompt := "--example\nliteral $HOME and 'quotes'\n\n"
-	out := (TRAE{Path: bin, Args: []string{"--sandbox", "read-only", "--ephemeral"}, Home: home}).Run(context.Background(), workdir, prompt)
+	out := (TRAE{Path: bin, Args: []string{"--model=fixture", "--ephemeral"}, Home: home}).Run(context.Background(), workdir, prompt)
 	if out.Status != Completed || out.Summary != "ok" || len(out.Artifacts) != 1 || out.Artifacts[0] != "report" {
 		t.Fatalf("unexpected outcome: %s (%s)", out.Status, out.Reason)
 	}
@@ -66,6 +66,13 @@ cat > received
 		t.Fatal("prompt was not delivered verbatim on stdin")
 	}
 	assertSchemaRemoved(t, workdir)
+
+	bin = fixture(t, `
+[ "$#" -eq 6 ]
+[ "$3" = --skip-git-repo-check ]
+`+emit(okMessage)+emit(done))
+	out = (TRAE{Path: bin}).Run(context.Background(), workdir, prompt)
+	So(out.Status, ShouldEqual, Completed)
 }
 
 func assertSchemaRemoved(t *testing.T, workdir string) {
@@ -161,7 +168,7 @@ func checkTRAEInterruptionWaits(t *testing.T) {
 				trap = `trap '' TERM`
 			}
 			bin := fixture(t, trap+`
-printf '%s' "$3" > schema-path
+printf '%s' "$5" > schema-path
 `+emit(okMessage)+emit(done)+`
 printf '%s' "$$" > pid-next
 mv pid-next pid

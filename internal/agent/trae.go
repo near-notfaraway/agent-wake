@@ -10,8 +10,8 @@ import (
 // TRAE configures the TRAE CLI adapter.
 type TRAE struct {
 	Path string   // Absolute path to the CLI executable.
-	Args []string // Trusted exec options only; task content belongs in Run's prompt.
 	Home string   // Optional override for TRAE_HOME.
+	Args []string // Validated event options for this attempt.
 }
 
 // Run executes one TRAE attempt. A completed turn can still report a failed task.
@@ -29,7 +29,7 @@ func (t TRAE) Run(ctx context.Context, workdir, prompt string) Outcome {
 	}
 	defer os.Remove(schema)
 
-	args := append([]string{"exec", "--json"}, t.Args...)
+	args := append([]string{"exec", "--json", "--skip-git-repo-check"}, t.Args...)
 	args = append(args, "--output-schema", schema, "-")
 	cmd := exec.CommandContext(ctx, t.Path, args...)
 	cmd.Dir = workdir

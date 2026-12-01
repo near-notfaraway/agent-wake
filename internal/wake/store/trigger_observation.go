@@ -1,12 +1,32 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 )
+
+// ListSystemEvents reads the rules used to establish the system listener at startup.
+func (s *Store) ListSystemEvents(ctx context.Context) ([]Event, error) {
+	rows, err := s.db.QueryContext(ctx, eventSelect+` WHERE e.state='enabled' AND e.consumed=0
+		AND json_extract(e.config,'$.trigger.type')='system'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var rules []Event
+	for rows.Next() {
+		event, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		rules = append(rules, event)
+	}
+	return rules, rows.Err()
+}
 
 // RecordCondition updates the baseline and registers a rising edge atomically.
 func (s *Store) RecordCondition(e Event, now time.Time, value bool) error {
