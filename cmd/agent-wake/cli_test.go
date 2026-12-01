@@ -279,9 +279,18 @@ func (failingInput) Read([]byte) (int, error) { return 0, errors.New("read fixtu
 
 func TestRun(t *testing.T) {
 	Convey("Commands validate inputs and send the intended private API request", t, func() {
+		Convey("version lookup returns the defined version without service access", func() {
+			for _, args := range [][]string{{"--version"}, {"--data-dir", "relative", "--version"}} {
+				out, err := run(args, strings.NewReader(""))
+				So(err, ShouldBeNil)
+				raw, err := json.Marshal(out)
+				So(err, ShouldBeNil)
+				So(string(raw), ShouldEqual, `{"version":"1.0.0"}`)
+			}
+		})
 		Convey("invalid arguments never need a running service", func() {
 			for _, args := range [][]string{
-				{"--unknown"}, {"--data-dir", "relative", "event", "list"},
+				{"--unknown"}, {"--version", "event", "list"}, {"--data-dir", "relative", "event", "list"},
 				{"event"}, {"unknown", "command"}, {"event", "list", "extra"},
 				{"event", "get"}, {"event", "get", "-invalid"}, {"event", "get", "x", "extra"},
 				{"event", "create"}, {"event", "create", "--unknown"},

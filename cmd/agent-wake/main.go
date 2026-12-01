@@ -21,9 +21,15 @@ func main() {
 		}
 	}
 	out, err := run(args, os.Stdin)
-	if help, ok := out.(helpOutput); ok && !jsonOutput {
-		fmt.Fprint(os.Stdout, help.Usage)
-		return
+	if !jsonOutput {
+		switch result := out.(type) {
+		case helpOutput:
+			fmt.Fprint(os.Stdout, result.Usage)
+			return
+		case versionOutput:
+			fmt.Fprintln(os.Stdout, result.Version)
+			return
+		}
 	}
 	var problem *wake.Problem
 	if err != nil && !errors.As(err, &problem) {

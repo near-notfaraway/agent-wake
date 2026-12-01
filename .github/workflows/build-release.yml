@@ -44,15 +44,19 @@ jobs:
           # Keep runtime compiler defaults for race instrumentation on every platform.
           go test -race -gcflags="all=-l -N" \
             -gcflags="runtime/...=" -gcflags="internal/runtime/...=" ./...
-      - name: Build and install native package
+      - name: Build and verify native package
+        env:
+          EXPECTED_VERSION: "1.0.0"
         run: |
           make release
-          export XDG_DATA_HOME="$RUNNER_TEMP/agent-wake-install"
-          binary=$(sh skills/agent-wake/scripts/install.sh \
-            --release-dir "$GITHUB_WORKSPACE/release")
-          "$binary" --help
-          test "$(sh skills/agent-wake/scripts/install.sh \
-            --release-dir "$GITHUB_WORKSPACE/release")" = "$binary"
+          binary_dir=$(mktemp -d "$RUNNER_TEMP/agent-wake-verify-XXXXXX")
+          trap 'rm -rf -- "$binary_dir"' EXIT
+          tar -xzf "release/agent-wake_${{ matrix.system }}_${{ matrix.arch }}.tar.gz" \
+            -C "$binary_dir" agent-wake
+          "$binary_dir/agent-wake" --help
+          actual_version=$("$binary_dir/agent-wake" --version)
+          printf 'agent-wake version: %s (expected %s)\n' "$actual_version" "$EXPECTED_VERSION"
+          test "$actual_version" = "$EXPECTED_VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: agent-wake-${{ matrix.system }}-${{ matrix.arch }}

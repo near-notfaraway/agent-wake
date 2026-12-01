@@ -30,7 +30,15 @@ AW=$(sh "$SKILL_DIR/scripts/install.sh")
 "$AW" --help
 ```
 
-默认安装到 `~/.local/share/agent-wake/packages/<包的SHA-256>/agent-wake`。若设置了绝对路径的 `XDG_DATA_HOME`，则使用其下的 `agent-wake/`。脚本只向 stdout 输出可执行文件的绝对路径，不要求修改 `PATH`；最近安装路径另存于 `agent-wake/current`。每次安装先读取最新校验清单，同一构建直接复用，不重复下载；新构建按包的 SHA-256 单独保存，不会覆盖旧二进制。
+默认安装到 `~/.local/share/agent-wake/packages/<包的SHA-256>/agent-wake`。若设置了绝对路径的 `XDG_DATA_HOME`，则使用其下的 `agent-wake/`。脚本同时创建或更新 `~/.local/bin/agent-wake` 符号链接，stdout 只输出版本目录中的可执行文件绝对路径；最近安装路径另存于 `agent-wake/current`。每次安装先读取最新校验清单，同一构建直接复用，不重复下载；新构建按包的 SHA-256 单独保存，不会覆盖旧二进制。
+
+若 `~/.local/bin` 尚未在 `PATH` 中，执行以下命令，并将第一行加入所用 shell 的启动文件（例如 zsh 的 `~/.zshrc` 或 bash 的 `~/.bashrc`），让新终端也能直接使用：
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+command -v agent-wake
+agent-wake --help
+```
 
 在线安装需要 `curl`、`tar`、`sha256sum` 或 `shasum`。构建流程支持 macOS/Linux 的 amd64、arm64，实际可安装平台以 `release/checksums.txt` 为准。GitHub 构建的 macOS 包面向 macOS 15 及以上，Linux 包面向 glibc 2.35 及以上，不适用于 Alpine 的 musl 环境；精简 Linux 还需安装 `tzdata`。预编译包只包含 `agent-wake`，不包含 Agent CLI、凭据或任务数据。
 
@@ -40,13 +48,13 @@ AW=$(sh "$SKILL_DIR/scripts/install.sh")
 AW=$(sh "$SKILL_DIR/scripts/install.sh" --release-dir "$RELEASE_DIR")
 ```
 
-可通过 `AGENT_WAKE_RELEASE_URL` 指定提供同名文件的 HTTPS 镜像目录。安装新版本不会替换运行中的服务。升级时先核对数据库兼容性与当前启动参数，再停止旧服务、用新二进制和同一数据目录启动并回查。当前项目不提供跨 schema 迁移；不兼容时不能直接切换或删除原数据。
+可通过 `AGENT_WAKE_RELEASE_URL` 指定提供同名文件的 HTTPS 镜像目录。安装新版本不会替换运行中的服务。升级前备份数据目录并记录当前启动参数，停止旧服务后，用新二进制和同一数据目录启动，再查询服务状态和事件列表确认恢复。
 
 ## 启动服务
 
 以下示例使用源码构建后的 `./agent-wake`；通过预编译脚本安装时，替换为 `"$AW"`。源码构建方法见 [开发指南](development.md)。
 
-直接运行 `./agent-wake` 或加 `--help` 可查看命令列表。用 `./agent-wake help event` 查看分类帮助，用 `./agent-wake service start --help` 查看具体参数。帮助无需指定数据目录或启动服务；加 `--json` 时，帮助文本在 `data.usage`。
+直接运行 `./agent-wake` 或加 `--help` 可查看命令列表。用 `./agent-wake help event` 查看分类帮助，用 `./agent-wake service start --help` 查看具体参数。`./agent-wake --version` 查询 CLI 版本。帮助和版本查询无需指定数据目录或启动服务；加 `--json` 时，帮助文本在 `data.usage`，版本在 `data.version`。
 
 请为 `DATA_DIR` 指定一个较短的专用绝对路径：Unix socket 的完整路径不能超过 103 字节。若目录已存在，所有者必须是当前用户，权限必须为 `0700`。
 
@@ -154,5 +162,3 @@ Linux 以恢复后的第一次稳定采样作为睡眠结束边界，紧贴唤�
 退出码 0 或进度消息都不能单独证明任务完成。服务会检查 CLI 的终态，再读取结构化任务结果。无法确认结果时记为 `unknown`；可识别的登录或权限问题进入 `needs_user`；超时按失败处理。
 
 服务异常退出后，只有确认旧进程已退出，才会再次尝试。无法确认时，执行显示为 `unknown`，带有 `exit_unverified` 标记，并占用一个执行槽。如果你已独立核实旧子进程退出，可以用 `execution continue <id> --confirm-exited` 重新尝试，或用 `execution stop <id> --confirm-exited` 结束记录；两个命令都不会向旧进程发信号。macOS 和 Linux 都能通过开机标识确认旧进程是否属于上一次开机，再按原重试策略自动恢复。任一开机标识不可读时，仍需人工确认。
-
-项目尚处于早期使用阶段，不提供数据库迁移。新库直接创建当前完整表结构（SQLite schema 4），同版本数据库可直接重用。遇到不支持的旧库时，先停止服务，移走或删除专用目录中的 `wake.db`，再启动服务重建；原有事件和执行历史不会保留，需要重新登记。

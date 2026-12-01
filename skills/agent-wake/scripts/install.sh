@@ -52,6 +52,10 @@ case "$data_home" in
 esac
 mkdir -p "$data_home/agent-wake/packages"
 root=$(CDPATH= cd -- "$data_home/agent-wake" && pwd -P)
+bin_dir=$HOME/.local/bin
+mkdir -p "$bin_dir"
+[ ! -e "$bin_dir/agent-wake" ] || [ -L "$bin_dir/agent-wake" ] ||
+    fail "$bin_dir/agent-wake already exists and is not a symlink"
 lock=$root/.install.lock
 mkdir "$lock" 2>/dev/null || fail "installation is already in progress: $lock"
 stage=
@@ -111,6 +115,11 @@ else
     mv "$stage" "$destination"
     stage=$(mktemp -d "$root/.install-XXXXXX")
 fi
+ln -sfn "$destination/agent-wake" "$bin_dir/agent-wake"
 printf '%s\n' "$destination/agent-wake" > "$stage/current"
 mv "$stage/current" "$root/current"
+case ":${PATH:-}:" in
+    *":$bin_dir:"*) ;;
+    *) printf '%s\n' 'Add agent-wake to PATH: export PATH="$HOME/.local/bin:$PATH"' >&2 ;;
+esac
 printf '%s\n' "$destination/agent-wake"

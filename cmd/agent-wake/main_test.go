@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"testing"
 
 	. "github.com/bytedance/mockey"
@@ -46,5 +47,21 @@ func TestMain(t *testing.T) {
 				So(string(raw), ShouldEqual, tc.want)
 			})
 		}
+		PatchConvey("Version lookup works without a configured or running service", func() {
+			bin, err := os.Executable()
+			So(err, ShouldBeNil)
+			for _, tc := range []struct {
+				args []string
+				want string
+			}{
+				{[]string{"--version"}, "1.0.0\n"},
+				{[]string{"--data-dir", "relative", "--version"}, "1.0.0\n"},
+				{[]string{"--version", "--json"}, `{"data":{"version":"1.0.0"}}` + "\n"},
+			} {
+				out, err := exec.Command(bin, append([]string{"-test.run=^TestMain$", "--"}, tc.args...)...).CombinedOutput()
+				So(err, ShouldBeNil)
+				So(string(out), ShouldEqual, tc.want)
+			}
+		})
 	})
 }

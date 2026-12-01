@@ -19,6 +19,7 @@ func TestUsage(t *testing.T) {
 		}{
 			{nil, "event"},
 			{[]string{"--help"}, "--data-dir"},
+			{[]string{"--help"}, "--version"},
 			{[]string{"-h"}, "execution"},
 			{[]string{"help", "service"}, "foreground"},
 			{[]string{"event", "--help"}, "create|update"},

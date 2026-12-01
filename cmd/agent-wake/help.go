@@ -34,6 +34,7 @@ Commands:
 For help, run agent-wake help [command [subcommand]] or add -h or --help.
 Global options:
   --data-dir <absolute-path>  Private service data directory
+  --version                   Print CLI version
   --json                      Write JSON output
 `
 	case "service":

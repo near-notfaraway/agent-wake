@@ -15,6 +15,13 @@ import (
 	"agent-wake/internal/wake"
 )
 
+const version = "1.0.0"
+
+// versionOutput identifies the CLI build without contacting the service.
+type versionOutput struct {
+	Version string `json:"version"` // Release version of the executable.
+}
+
 func flags(name string) *flag.FlagSet {
 	f := flag.NewFlagSet(name, flag.ContinueOnError)
 	f.SetOutput(io.Discard)
@@ -29,6 +36,7 @@ func invalid(message string) error {
 func run(args []string, stdin io.Reader) (any, error) {
 	global := flags("agent-wake")
 	dir := global.String("data-dir", "", "absolute path to private service data")
+	showVersion := global.Bool("version", false, "print CLI version")
 	if err := global.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return usage(nil)
@@ -36,6 +44,12 @@ func run(args []string, stdin io.Reader) (any, error) {
 		return nil, invalid(err.Error())
 	}
 	args = global.Args()
+	if *showVersion {
+		if len(args) != 0 {
+			return nil, invalid("--version does not accept a command")
+		}
+		return versionOutput{Version: version}, nil
+	}
 	if len(args) == 0 {
 		return usage(nil)
 	}

@@ -22,7 +22,7 @@ description: 管理本机 agent-wake 的定时和触发任务。用户提出创�
    AW=$(sh "$SKILL_DIR/scripts/install.sh")
    ```
 
-   `SKILL_DIR` 必须是当前加载的、包含 `SKILL.md` 的绝对目录，不依赖终端当前目录。脚本识别平台，直接读取仓库 `master` 分支 `release/checksums.txt` 并下载对应的 `agent-wake_<系统>_<架构>.tar.gz`，校验 SHA-256 和可执行性。已安装同一构建时只读取校验清单并复用本地文件。成功时 stdout 只返回可执行文件绝对路径；读取本地构建包时增加 `--release-dir "$RELEASE_DIR"`。脚本只安装，不启动或重启服务，不修改任务数据。安装失败时保留错误并停止初始化；对应平台包尚未提交、网络不可达或系统不兼容时不自动改为源码构建。下文的 `"$AW"` 指选定的可执行文件，`"$DATA_DIR"` 指选定的数据目录；独立的终端调用要重新传入这两个值。
+   `SKILL_DIR` 必须是当前加载的、包含 `SKILL.md` 的绝对目录，不依赖终端当前目录。脚本识别平台，直接读取仓库 `master` 分支 `release/checksums.txt` 并下载对应的 `agent-wake_<系统>_<架构>.tar.gz`，校验 SHA-256 和可执行性。已安装同一构建时只读取校验清单并复用本地文件。成功时 stdout 只返回可执行文件绝对路径，并创建或更新 `$HOME/.local/bin/agent-wake` 符号链接；读取本地构建包时增加 `--release-dir "$RELEASE_DIR"`。安装后用 `command -v agent-wake` 和 `agent-wake --help` 验证命令入口。若 `$HOME/.local/bin` 未在 `PATH` 中，当前终端先执行 `export PATH="$HOME/.local/bin:$PATH"`，并告知用户将这一行加入所用 shell 的启动文件。脚本只安装，不启动或重启服务，不修改任务数据。安装失败时保留错误并停止初始化；对应平台包尚未提交、网络不可达或系统不兼容时不自动改为源码构建。下文的 `"$AW"` 指选定的可执行文件，`"$DATA_DIR"` 指选定的数据目录；独立的终端调用要重新传入这两个值。
 3. 运行 `"$AW" --data-dir "$DATA_DIR" event list --json` 探测管理接口。成功即复用当前实例。探测返回 `service_unavailable` 时，可用 `service status --json` 查看托管状态；前台实例不受该命令管理。只有用户已要求初始化或启动，且确定需要启动时，才继续下一步。
 4. 启动前确认使用哪个已配置并登录的 Agent。用 `command -v` 定位 `traecli`、`codex`、`claude` 或 `doubao`，验证为绝对路径的可执行文件。用户未指定且只有一个已知可用的 Agent 时用它；多选且无法从任务判断时询问。沿用该 CLI 的配置、权限和会话设置。需要常驻且获准注册系统服务时，用下例启动（示例为 Codex；其他分别用 `--trae-bin`、`--claude-bin`、`--doubao-bin`）。macOS 注册当前用户的 LaunchAgent，Linux 注册 systemd 用户服务。只需要临时实例或没有用户服务管理器时，用相同参数运行 `service foreground`，保持进程运行。仅在用户需要 Webhook 时设置 `--webhook-port`。
 

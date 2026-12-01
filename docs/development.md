@@ -16,7 +16,7 @@ make release  # 为本机系统与架构构建预编译包
 
 `make release` 直接在 `release/` 生成固定名称的本平台包，并重新计算所有平台包的 `checksums.txt`。成功构建后替换本平台旧包，其他平台包保留，并清理旧式带版本号的包名。CGO 构建必须使用目标平台的原生环境，不能只设置 `GOOS`、`GOARCH` 做无 CGO 的交叉编译。
 
-本机可直接运行 `make release`；要生成全部四个平台包，推送源码后手动运行 [Build release packages 工作流](../.github/workflows/build-release.yml)。它分别执行验证、原生构建和安装检查，再生成包含四个包与统一校验清单的 `agent-wake-release` 构建产物。
+本机可直接运行 `make release`；要生成全部四个平台包，推送源码后手动运行 [Build release packages 工作流](../.github/workflows/build-release.yml)。它分别执行代码验证和原生构建，解包后运行 CLI，并核对返回版本符合预期，再生成包含四个包与统一校验清单的 `agent-wake-release` 构建产物。
 
 构建成功后，使用已授权的 GitHub CLI（`gh`）运行：
 

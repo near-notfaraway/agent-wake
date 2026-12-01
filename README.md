@@ -71,7 +71,7 @@ npx skills add https://github.com/near-notfaraway/agent-wake --skill agent-wake 
 
 ## 使用边界
 
-服务在本机后台运行，沿用 Agent CLI 的登录与权限设置；需要登录或权限处理时，执行可进入 `needs_user`，由你处理后再接续。服务停机或系统睡眠时错过的日程不补跑。当前不提供数据库迁移，升级前请按使用指南核对兼容性并保留原数据。
+服务在本机后台运行，沿用 Agent CLI 的登录与权限设置；需要登录或权限处理时，执行可进入 `needs_user`，由你处理后再接续。服务停机或系统睡眠时错过的日程不补跑。
 
 ## 更多说明
 
