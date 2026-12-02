@@ -53,7 +53,8 @@ jobs:
           binary_dir=$(mktemp -d "$RUNNER_TEMP/agent-wake-verify-XXXXXX")
           trap 'rm -rf -- "$binary_dir"' EXIT
           tar -xzf "dist/agent-wake_${{ matrix.system }}_${{ matrix.arch }}.tar.gz" \
-            -C "$binary_dir" agent-wake
+            -C "$binary_dir" agent-wake agent-wake-system-listener
+          test -x "$binary_dir/agent-wake-system-listener"
           "$binary_dir/agent-wake" --help
           actual_version=$("$binary_dir/agent-wake" --version)
           printf 'agent-wake version: %s\n' "$actual_version"

@@ -24,7 +24,7 @@ JSON
 | `webhook` | 配置 `type` 和保密的 `token`，服务需启用 `--webhook-port`。调用方用 `Authorization: Bearer <令牌>` 向 `http://127.0.0.1:<端口>/v1/hooks/<事件ID>` 发 POST。服务只保存令牌摘要，查询、执行快照和通知不返回原令牌。 |
 | `condition` | `{"type":"condition","command":"/usr/bin/test","args":["-f","ready.txt"]}`。退出码 0 为成立、1 为不成立；首次成立或从不成立变为成立时触发。其他退出码及超时记为错误，保留上次有效状态。 |
 | `script` | `{"type":"script","command":"/Users/example/bin/check-ready"}`。退出码 0 且标准输出为空时不触发；有输出时必须是一个触发 JSON 对象。非零退出、超时或非法输出只记触发错误。 |
-| `system` | `{"type":"system","event":"application.launch","bundle_id":"com.spotify.client"}`。支持 `application.launch` 和 `application.terminate`；macOS 用 `bundle_id`，Linux 用 `executable`（实际可执行文件的绝对路径）。需要单独构建监听器。 |
+| `system` | `{"type":"system","event":"application.launch","bundle_id":"com.spotify.client"}`。支持 `application.launch` 和 `application.terminate`；macOS 用 `bundle_id`，Linux 用 `executable`（实际可执行文件的绝对路径）。服务按需启动预编译包随附的独立监听器。 |
 
 `at` 接受 RFC 3339 或无偏移量的本地日期时间。`trigger.timezone` 可指定 IANA 时区，默认使用本机时区。夏令时回拨造成一次性时间有两个解释时，须写明偏移量；跳时中不存在的一次性时间会被拒绝。周期日程跳过不存在的时间，回拨时的两次时间按各自 UTC 时刻登记。
 

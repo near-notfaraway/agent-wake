@@ -16,7 +16,7 @@ AW=$(sh "$SKILL_DIR/scripts/install.sh")
 "$AW" --help
 ```
 
-默认安装到 `~/.local/share/agent-wake/packages/<包的SHA-256>/agent-wake`。若设置了绝对路径的 `XDG_DATA_HOME`，则使用其下的 `agent-wake/`。脚本同时创建或更新 `~/.local/bin/agent-wake` 符号链接，stdout 只输出版本目录中的可执行文件绝对路径；最近安装路径另存于 `agent-wake/current`。每次安装先读取最新校验清单，同一构建直接复用，不重复下载；新构建按包的 SHA-256 单独保存，不会覆盖旧二进制。
+默认安装到 `~/.local/share/agent-wake/packages/bundle-<包的SHA-256>/`，CLI 和监听器放在同一个目录。若设置了绝对路径的 `XDG_DATA_HOME`，则使用其下的 `agent-wake/`。脚本同时创建或更新 `~/.local/bin/agent-wake` 符号链接，stdout 只输出 CLI 的绝对路径；最近安装路径另存于 `agent-wake/current`。每次安装先读取最新校验清单，同一构建直接复用，不重复下载；新构建按包的 SHA-256 单独保存，不会覆盖旧二进制。
 
 若 `~/.local/bin` 尚未在 `PATH` 中，执行以下命令，并将第一行加入所用 shell 的启动文件（例如 zsh 的 `~/.zshrc` 或 bash 的 `~/.bashrc`），让新终端也能直接使用：
 
@@ -26,7 +26,7 @@ command -v agent-wake
 agent-wake --help
 ```
 
-在线安装需要 `curl`、`tar`、`sha256sum` 或 `shasum`。构建流程支持 macOS/Linux 的 amd64、arm64，实际可安装平台以 Release 的 `checksums.txt` 为准。GitHub 构建的 macOS 包面向 macOS 15 及以上，Linux 包面向 glibc 2.35 及以上，不适用于 Alpine 的 musl 环境；精简 Linux 还需安装 `tzdata`。预编译包只包含 `agent-wake`，不包含 Agent CLI、凭据或任务数据。
+在线安装需要 `curl`、`tar`，以及 `sha256sum` 或 `shasum`。构建流程支持 macOS/Linux 的 amd64、arm64，实际可安装平台以 Release 的 `checksums.txt` 为准。GitHub 构建的 macOS 包面向 macOS 15 及以上，Linux 包面向 glibc 2.35 及以上，不适用于 Alpine 的 musl 环境；精简 Linux 还需安装 `tzdata`。预编译包包含 `agent-wake` 和对应平台的 `agent-wake-system-listener`，不包含 Agent CLI、凭据或任务数据。
 
 离线安装或构建包尚未发布时，`RELEASE_DIR` 指向包含本机对应 `.tar.gz` 和 `checksums.txt` 的本地目录（例如 `make release` 生成的 `dist/`）：
 
@@ -35,6 +35,8 @@ AW=$(sh "$SKILL_DIR/scripts/install.sh" --release-dir "$RELEASE_DIR")
 ```
 
 可通过 `AGENT_WAKE_RELEASE_URL` 指定提供同名文件的 HTTPS 镜像目录，或指定某个版本的 GitHub Release 下载目录（`https://github.com/near-notfaraway/agent-wake/releases/download/<tag>`）。
+
+如果指定的旧 Release 只包含 CLI，新版安装脚本会拒绝该包并保留现有安装。请选择同时包含 CLI 和监听器的 Release。
 
 ## 升级
 
@@ -110,7 +112,7 @@ Linux 需要运行中的 systemd 用户管理器，unit 文件保存在 `~/.conf
 
 ## 监听应用启动与退出
 
-`system` 应用事件依赖独立的 `agent-wake-system-listener`。预编译安装不包含监听器；请按[开发指南](development.md)从源码运行 `make build`，并用构建目录中的 `./agent-wake` 启动服务。两个可执行文件需在同一目录。
+`system` 应用事件使用预编译包随附的独立进程 `agent-wake-system-listener`，无需自行编译。服务在有启用的系统事件规则时按需启动监听器，监听器与 CLI 保持在同一目录。
 
 用同一个数据目录查询监听能力：
 
@@ -118,7 +120,7 @@ Linux 需要运行中的 systemd 用户管理器，unit 文件保存在 `~/.conf
 ./agent-wake --data-dir "$DATA_DIR" system capabilities --json
 ```
 
-先用 `system capabilities` 确认监听器可用，再按[事件配置](../skills/agent-wake/references/event-config.md)创建规则。macOS 填 Bundle ID，Linux 填实际可执行文件路径（可用 `readlink -f` 查询）。旧 Linux 内核可能要求给独立采集器授予 `CAP_NET_ADMIN`；如需授权，按开发指南处理。
+先用 `system capabilities` 确认监听器可用，再按[事件配置](../skills/agent-wake/references/event-config.md)创建规则。macOS 填 Bundle ID，Linux 填实际可执行文件路径（可用 `readlink -f` 查询）。旧 Linux 内核可能要求管理员给独立监听器授予 `CAP_NET_ADMIN`，安装脚本不会自行授权。如需授权，由管理员维护受保护的监听器副本；升级后需确认新监听器也已获得所需权限，主服务始终以普通用户运行。
 
 创建后，用返回的事件 ID 查询 `trigger_status`；显示 `listening` 才表示已开始监听：
 

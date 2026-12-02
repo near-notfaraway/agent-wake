@@ -26,8 +26,9 @@ trap 'exit 1' HUP INT TERM
 CGO_ENABLED=1 go build -trimpath -ldflags='-s -w' \
     -o "$stage/agent-wake" ./cmd/agent-wake
 "$stage/agent-wake" --help >/dev/null
+make build-listener LISTENER="$stage/agent-wake-system-listener" >&2
 archive=agent-wake_${system}_${arch}.tar.gz
-COPYFILE_DISABLE=1 tar -czf "$stage/$archive" -C "$stage" agent-wake
+COPYFILE_DISABLE=1 tar -czf "$stage/$archive" -C "$stage" agent-wake agent-wake-system-listener
 mkdir -p "$output"
 mv "$stage/$archive" "$output/$archive"
 

@@ -16,7 +16,7 @@ make release  # 为本机系统与架构构建预编译包
 
 在 macOS 或 Linux 开发和验证 system 应用事件时，运行 `make build`，同目录会生成 `agent-wake-system-listener`。从该目录运行 `./agent-wake`，并用 `system capabilities` 查看监听状态。Linux 可执行文件路径应填写 `readlink -f` 得到的实际路径。旧内核可能拒绝普通用户订阅；若管理员确认需要 `CAP_NET_ADMIN`，应只给管理员所有、普通用户不可写的采集器二进制，服务和 Agent 保持普通用户身份。
 
-本地运行 `make release` 后，本平台包和 `checksums.txt` 写入 `dist/`。CGO 构建需要目标平台的原生环境。`dist/` 不纳入 Git。
+本地运行 `make release` 后，本平台包和 `checksums.txt` 写入 `dist/`。每个包包含 `agent-wake` 和对应的独立监听器。CGO 构建需要目标平台的原生环境；macOS 还需要 Swift 编译器。`dist/` 不纳入 Git。
 
 发布时，为待发布提交创建并推送与 `agent-wake --version` 一致的 `v<版本号>` tag。[Build release packages 工作流](../.github/workflows/build-release.yml) 在四个平台原生构建、解包并运行 CLI，核对版本与 tag 后，将四个平台包和 `checksums.txt` 发布到 [GitHub Releases](https://github.com/near-notfaraway/agent-wake/releases)。构建或校验失败时不会发布；发布成功后，Skill 的 CLI 下载地址指向该 Release。
 

@@ -93,24 +93,30 @@ case "$expected" in
     *[!0-9a-f]*) fail "invalid package checksum" ;;
 esac
 
-destination=$root/packages/$expected
+# Older installers cache only the CLI, even from an archive containing both files.
+destination=$root/packages/bundle-$expected
 [ ! -L "$destination" ] || fail "installed package directory must not be a symlink"
 if [ -e "$destination" ]; then
-    [ -x "$destination/agent-wake" ] ||
-        fail "existing installation is incomplete; preserve any running service before repairing it"
-    [ -f "$destination/binary.sha256" ] &&
-        [ "$(digest "$destination/agent-wake")" = "$(cat "$destination/binary.sha256")" ] ||
-        fail "existing installation checksum mismatch; preserve any running service before repairing it"
+    for binary in agent-wake agent-wake-system-listener; do
+        [ -f "$destination/$binary" ] && [ -x "$destination/$binary" ] &&
+            [ -f "$destination/$binary.sha256" ] ||
+            fail "existing installation is incomplete: $binary; preserve any running service before repairing it"
+        [ "$(digest "$destination/$binary")" = "$(cat "$destination/$binary.sha256")" ] ||
+            fail "existing installation checksum mismatch: $binary; preserve any running service before repairing it"
+    done
 else
     fetch "$archive"
     [ "$(digest "$stage/$archive")" = "$expected" ] || fail "package checksum mismatch; retry after release finishes updating"
 
     # Extract to stdout so archive paths and symlinks cannot write outside staging.
-    tar -xOzf "$stage/$archive" agent-wake > "$stage/agent-wake" ||
-        fail "package has no agent-wake executable"
-    chmod 755 "$stage/agent-wake"
+    for binary in agent-wake agent-wake-system-listener; do
+        tar -xOzf "$stage/$archive" "$binary" > "$stage/$binary" &&
+            [ -s "$stage/$binary" ] ||
+            fail "package has no $binary executable; use a Release that includes both binaries"
+        chmod 755 "$stage/$binary"
+        digest "$stage/$binary" > "$stage/$binary.sha256"
+    done
     "$stage/agent-wake" --help >/dev/null || fail "package executable cannot run on this system"
-    digest "$stage/agent-wake" > "$stage/binary.sha256"
     rm "$stage/$archive" "$stage/checksums.txt"
     mv "$stage" "$destination"
     stage=$(mktemp -d "$root/.install-XXXXXX")
