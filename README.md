@@ -18,9 +18,9 @@
 
 ## 开始使用
 
-先在本机安装并登录你要使用的 Agent CLI，再让 Agent 安装 Skill：
+先在本机安装并登录你要使用的 Agent CLI，再让 Agent 从仓库安装 Skill：
 
-> 请从 https://github.com/near-notfaraway/agent-wake 全局安装 `agent-wake` Skill。
+> 请从 https://github.com/near-notfaraway/agent-wake 只下载 `skills/agent-wake/` 目录，并将这个 Skill 全局安装到当前客户端。
 
 也可以用 `npx skills` 安装，需要 Node.js 22.20+：
 
@@ -28,7 +28,9 @@
 npx skills add https://github.com/near-notfaraway/agent-wake --skill agent-wake -g
 ```
 
-初始化时，Skill 会在需要时下载、校验并安装 `agent-wake`，无需编译源码。平台要求见[使用指南](docs/usage.md)。
+初始化时，Skill 会从 [GitHub Releases](https://github.com/near-notfaraway/agent-wake/releases/latest) 下载并校验本机对应的预编译程序，无需编译源码。平台要求见[使用指南](docs/usage.md)。
+
+已经安装的用户可以直接说「升级 agent-wake」。Skill 会更新自身和配套程序，并在任务空闲时沿用原配置切换服务。旧版 Skill 没有升级入口时，见[升级说明](docs/usage.md#升级)。
 
 ### 跑通第一个任务
 

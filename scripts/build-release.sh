@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the current native CGO package and checksum the tracked release directory.
+# Build the current native CGO package and checksum the local output.
 set -eu
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
@@ -18,7 +18,7 @@ esac
     exit 1
 }
 
-output=$repo/release
+output=$repo/dist
 stage=$(mktemp -d "${TMPDIR:-/tmp}/agent-wake-package-XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -29,12 +29,6 @@ CGO_ENABLED=1 go build -trimpath -ldflags='-s -w' \
 archive=agent-wake_${system}_${arch}.tar.gz
 COPYFILE_DISABLE=1 tar -czf "$stage/$archive" -C "$stage" agent-wake
 mkdir -p "$output"
-for package in "$output"/agent-wake_*.tar.gz; do
-    [ -f "$package" ] || continue
-    case "$package" in
-        "$output"/agent-wake_v*.tar.gz) rm -- "$package" ;;
-    esac
-done
 mv "$stage/$archive" "$output/$archive"
 
 cd "$output"

@@ -68,18 +68,18 @@ trap 'exit 1' HUP INT TERM
 
 stage=$(mktemp -d "$root/.install-XXXXXX")
 archive=agent-wake_${system}_${arch}.tar.gz
-base=${AGENT_WAKE_RELEASE_URL:-https://raw.githubusercontent.com/near-notfaraway/agent-wake/master/release}
+base=${AGENT_WAKE_RELEASE_URL:-https://github.com/near-notfaraway/agent-wake/releases/latest/download}
 
 fetch() {
     if [ -n "$release_dir" ]; then
-        cp "$release_dir/$1" "$stage/$1" || fail "cannot read release/$1"
+        cp "$release_dir/$1" "$stage/$1" || fail "cannot read $release_dir/$1"
     else
         command -v curl >/dev/null 2>&1 || fail "curl is required to download a package"
         curl --fail --silent --show-error --location \
             --proto '=https' --proto-redir '=https' \
             --connect-timeout 15 --max-time 300 \
             --output "$stage/$1" "${base%/}/$1" ||
-            fail "cannot download release/$1; confirm this platform package is committed or use --release-dir"
+            fail "cannot download $1; check the latest GitHub Release, HTTPS mirror, or use --release-dir"
     fi
 }
 

@@ -16,19 +16,11 @@ make release  # 为本机系统与架构构建预编译包
 
 在 macOS 或 Linux 开发和验证 system 应用事件时，运行 `make build`，同目录会生成 `agent-wake-system-listener`。从该目录运行 `./agent-wake`，并用 `system capabilities` 查看监听状态。Linux 可执行文件路径应填写 `readlink -f` 得到的实际路径。旧内核可能拒绝普通用户订阅；若管理员确认需要 `CAP_NET_ADMIN`，应只给管理员所有、普通用户不可写的采集器二进制，服务和 Agent 保持普通用户身份。
 
-本地运行 `make release` 后，`release/` 中的本平台包会被替换，其他平台包保留，并重新生成 `checksums.txt`、清理旧式带版本号的包名。CGO 构建需要目标平台的原生环境。
+本地运行 `make release` 后，本平台包和 `checksums.txt` 写入 `dist/`。CGO 构建需要目标平台的原生环境。`dist/` 不纳入 Git。
 
-发布四个平台包时，先推送源码，再手动运行 [Build release packages 工作流](../.github/workflows/build-release.yml)。工作流在各平台原生构建、解包运行 CLI 并核对版本，将四个包与校验清单打入 `agent-wake-release` 构建产物。构建成功后用已授权的 GitHub CLI（`gh`）下载：
+发布时，为待发布提交创建并推送与 `agent-wake --version` 一致的 `v<版本号>` tag。[Build release packages 工作流](../.github/workflows/build-release.yml) 在四个平台原生构建、解包并运行 CLI，核对版本与 tag 后，将四个平台包和 `checksums.txt` 发布到 [GitHub Releases](https://github.com/near-notfaraway/agent-wake/releases)。构建或校验失败时不会发布；发布成功后，Skill 的 CLI 下载地址指向该 Release。
 
-```sh
-make download-release
-# RUN_ID 为某次成功的 Actions 运行链接末尾的数字
-sh scripts/download-release.sh "$RUN_ID"
-```
-
-[下载脚本](../scripts/download-release.sh)默认选择 `master` 上最近一次成功的 `build-release.yml` 运行，下载 `agent-wake-release`，核对四个平台包、SHA-256 和包内文件后更新 `release/`。下载最多尝试三次；下载或校验失败时保留现有文件，更新时保留目录中的其他文件。
-
-检查后将 [`release/`](../release/) 下的四个平台包和校验清单一起提交、推送到 `master`，Skill 即可下载。
+只想验构建时，可在 Actions 中手动运行该工作流，从运行详情下载 `agent-wake-release` 构建产物；手动运行不会发布 Release。
 
 ## 开发验证
 

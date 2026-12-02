@@ -1,4 +1,4 @@
-.PHONY: build install release download-release
+.PHONY: build install release
 
 build:
 	CGO_ENABLED=1 go build -o agent-wake ./cmd/agent-wake
@@ -14,6 +14,3 @@ install:
 
 release:
 	sh scripts/build-release.sh
-
-download-release:
-	sh scripts/download-release.sh

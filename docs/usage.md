@@ -4,11 +4,11 @@
 
 ## 安装 Skill
 
-让 Agent 安装或使用 `npx skills` 的方法见 [README](../README.md)。手动安装时，克隆仓库或下载 ZIP，把整个 `skills/agent-wake/` 复制到客户端识别的 Skill 目录，例如 TRAE 项目内的 `.trae/skills/agent-wake/`。
+让 Agent 安装或使用 `npx skills` 的方法见 [README](../README.md)。手动安装时，只需获取仓库的 [`skills/agent-wake/`](https://github.com/near-notfaraway/agent-wake/tree/master/skills/agent-wake) 目录，保留其文件结构，再把整个 `agent-wake/` 放到客户端识别的 Skill 目录，例如 TRAE 项目内的 `.trae/skills/agent-wake/`。
 
 ## 预编译安装
 
-`release/` 纳入 Git，只保留各平台当前的 `agent-wake_<系统>_<架构>.tar.gz` 和统一的 `checksums.txt`。安装脚本直接从 `master` 分支下载对应文件，不经过 GitHub Releases，也不在 Skill 中固定版本。可以让 Skill 初始化，也可以直接运行安装脚本：
+安装脚本从最新 GitHub Release 下载 `checksums.txt` 和本机对应的 `agent-wake_<系统>_<架构>.tar.gz`。可以让 Skill 初始化，也可以直接运行安装脚本：
 
 ```sh
 # SKILL_DIR 是已安装的 Skill 目录，必须是绝对路径
@@ -26,15 +26,27 @@ command -v agent-wake
 agent-wake --help
 ```
 
-在线安装需要 `curl`、`tar`、`sha256sum` 或 `shasum`。构建流程支持 macOS/Linux 的 amd64、arm64，实际可安装平台以 `release/checksums.txt` 为准。GitHub 构建的 macOS 包面向 macOS 15 及以上，Linux 包面向 glibc 2.35 及以上，不适用于 Alpine 的 musl 环境；精简 Linux 还需安装 `tzdata`。预编译包只包含 `agent-wake`，不包含 Agent CLI、凭据或任务数据。
+在线安装需要 `curl`、`tar`、`sha256sum` 或 `shasum`。构建流程支持 macOS/Linux 的 amd64、arm64，实际可安装平台以 Release 的 `checksums.txt` 为准。GitHub 构建的 macOS 包面向 macOS 15 及以上，Linux 包面向 glibc 2.35 及以上，不适用于 Alpine 的 musl 环境；精简 Linux 还需安装 `tzdata`。预编译包只包含 `agent-wake`，不包含 Agent CLI、凭据或任务数据。
 
-离线安装或构建包尚未推送时，`RELEASE_DIR` 指向包含本机对应 `.tar.gz` 和 `checksums.txt` 的本地 `release/` 目录：
+离线安装或构建包尚未发布时，`RELEASE_DIR` 指向包含本机对应 `.tar.gz` 和 `checksums.txt` 的本地目录（例如 `make release` 生成的 `dist/`）：
 
 ```sh
 AW=$(sh "$SKILL_DIR/scripts/install.sh" --release-dir "$RELEASE_DIR")
 ```
 
-可通过 `AGENT_WAKE_RELEASE_URL` 指定提供同名文件的 HTTPS 镜像目录。安装新版本不会替换运行中的服务。升级前备份数据目录并记录当前启动参数，停止旧服务后，用新二进制和同一数据目录启动，再查询服务状态和事件列表确认恢复。
+可通过 `AGENT_WAKE_RELEASE_URL` 指定提供同名文件的 HTTPS 镜像目录，或指定某个版本的 GitHub Release 下载目录（`https://github.com/near-notfaraway/agent-wake/releases/download/<tag>`）。
+
+## 升级
+
+对 Agent 说「升级 agent-wake」，即可更新 Skill 和程序。Skill 会在任务空闲时切换运行中的目标服务，保留原启动配置、事件和执行历史。也可以说「只更新 agent-wake Skill」或「只升级 agent-wake 程序」。
+
+如果已安装的 Skill 还不认识这条指令，可以说：
+
+> 请从 https://github.com/near-notfaraway/agent-wake 获取最新的 `skills/agent-wake/` 目录，更新我已安装的 Skill，再读取新版 `SKILL.md`，按其中的流程从 GitHub Releases 升级程序和当前服务。
+
+用 `npx skills` 全局安装的用户也可以先运行 `npx skills update agent-wake -g`，再说「只升级 agent-wake 程序」。
+
+手动升级程序时，先按「预编译安装」下载并校验新二进制。安装脚本只更新命令入口，后台仍使用启动时的二进制。记录原可执行文件路径与启动参数；等任务结束后停止旧服务并备份数据目录，再用新二进制、原参数和同一数据目录启动，确认运行路径、事件列表和执行历史。完整步骤见 [Skill 升级流程](../skills/agent-wake/SKILL.md#升级)。
 
 ## 启动服务
 
