@@ -54,9 +54,9 @@ func TestMain(t *testing.T) {
 				args []string
 				want string
 			}{
-				{[]string{"--version"}, "1.0.0\n"},
-				{[]string{"--data-dir", "relative", "--version"}, "1.0.0\n"},
-				{[]string{"--version", "--json"}, `{"data":{"version":"1.0.0"}}` + "\n"},
+				{[]string{"--version"}, "1.0.1\n"},
+				{[]string{"--data-dir", "relative", "--version"}, "1.0.1\n"},
+				{[]string{"--version", "--json"}, `{"data":{"version":"1.0.1"}}` + "\n"},
 			} {
 				out, err := exec.Command(bin, append([]string{"-test.run=^TestMain$", "--"}, tc.args...)...).CombinedOutput()
 				So(err, ShouldBeNil)

@@ -15,7 +15,7 @@ import (
 	"agent-wake/internal/wake"
 )
 
-const version = "1.0.0"
+const version = "1.0.1"
 
 // versionOutput identifies the CLI build without contacting the service.
 type versionOutput struct {

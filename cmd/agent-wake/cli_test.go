@@ -285,7 +285,7 @@ func TestRun(t *testing.T) {
 				So(err, ShouldBeNil)
 				raw, err := json.Marshal(out)
 				So(err, ShouldBeNil)
-				So(string(raw), ShouldEqual, `{"version":"1.0.0"}`)
+				So(string(raw), ShouldEqual, `{"version":"1.0.1"}`)
 			}
 		})
 		Convey("invalid arguments never need a running service", func() {
