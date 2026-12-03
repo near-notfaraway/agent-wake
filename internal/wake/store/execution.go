@@ -14,6 +14,9 @@ const active = `(status IN ('queued','running','retry_wait','needs_user') OR unv
 
 const unverifiedReason = "subprocess_exit_unverified"
 
+// ExecutionSlots is the shared limit for live or unverified Agent attempts.
+const ExecutionSlots = 2
+
 // candidate carries one trigger observation into the registration transaction.
 type candidate struct {
 	eventID  string          // Rule that produced the observation.
@@ -53,6 +56,14 @@ func registerCandidate(tx *sql.Tx, c candidate, now time.Time) (id string, dupli
 	if cfg.Mode == "once" && consumed {
 		return "", false, &Error{"conflict", "once event was already consumed"}
 	}
+	if cfg.QueuePolicy == "latest" {
+		// Never replace work that may have produced external effects or still owns a process.
+		if _, err = tx.Exec(`UPDATE executions SET status='superseded'
+			WHERE event_id=? AND status='queued' AND unverified=0
+			AND NOT EXISTS (SELECT 1 FROM attempts WHERE execution_id=executions.id)`, c.eventID); err != nil {
+			return "", false, err
+		}
+	}
 	var data any
 	if len(c.context) > 0 {
 		data = string(c.context)
@@ -68,14 +79,22 @@ func registerCandidate(tx *sql.Tx, c candidate, now time.Time) (id string, dupli
 
 // Execution summarizes a saved unit of Agent work.
 type Execution struct {
-	ID           string     `json:"execution_id"`              // Stable execution ID.
-	EventID      string     `json:"event_id"`                  // Rule that produced the work.
-	Status       string     `json:"status"`                    // Current execution state.
-	ScheduledAt  time.Time  `json:"scheduled_at"`              // Time the trigger became eligible.
-	RegisteredAt time.Time  `json:"registered_at"`             // Time the execution was recorded.
-	SourceID     string     `json:"source_id"`                 // Trigger deduplication key.
-	RetryAt      *time.Time `json:"retry_at,omitempty"`        // Earliest time for the next attempt.
-	Unverified   bool       `json:"exit_unverified,omitempty"` // Whether the last process exit is unverified.
+	ID           string      `json:"execution_id"`              // Stable execution ID.
+	EventID      string      `json:"event_id"`                  // Rule that produced the work.
+	Status       string      `json:"status"`                    // Current execution state.
+	ScheduledAt  time.Time   `json:"scheduled_at"`              // Time the trigger became eligible.
+	RegisteredAt time.Time   `json:"registered_at"`             // Time the execution was recorded.
+	SourceID     string      `json:"source_id"`                 // Trigger deduplication key.
+	RetryAt      *time.Time  `json:"retry_at,omitempty"`        // Earliest time for the next attempt.
+	Unverified   bool        `json:"exit_unverified,omitempty"` // Whether the last process exit is unverified.
+	Queue        *QueueState `json:"queue,omitempty"`           // Live waiting time and dispatch blocker.
+}
+
+// QueueState explains why a pending execution has not started its next attempt.
+type QueueState struct {
+	WaitingSeconds       int64  `json:"waiting_seconds"`                   // Time waiting since registration or the previous attempt ended.
+	Reason               string `json:"reason"`                            // Current blocker, or ready when eligible for dispatch.
+	BlockedByExecutionID string `json:"blocked_by_execution_id,omitempty"` // Earlier execution of the same event, when it blocks dispatch.
 }
 
 // TriggerContext preserves the trigger details supplied to the Agent.
@@ -128,17 +147,23 @@ type ExecutionDetail struct {
 
 // executionRow holds SQL timestamp values before parsing them.
 type executionRow struct {
-	Execution                 // Parsed summary.
-	at         string         // Stored trigger timestamp.
-	registered string         // Stored registration timestamp.
-	retry      sql.NullString // Optional stored retry timestamp.
+	Execution                   // Parsed summary.
+	at           string         // Stored trigger timestamp.
+	registered   string         // Stored registration timestamp.
+	retry        sql.NullString // Optional stored retry timestamp.
+	waiting      sql.NullString // Start of the current wait, only for pending executions.
+	blockerID    string         // Oldest active predecessor of the same event.
+	blockerState string         // Predecessor state, including an unverified exit.
+	occupied     int            // Live or unverified attempts across all events.
 }
 
 func (r *executionRow) dest() []any {
-	return []any{&r.ID, &r.EventID, &r.Status, &r.at, &r.registered, &r.SourceID, &r.retry, &r.Unverified}
+	return []any{&r.ID, &r.EventID, &r.Status, &r.at, &r.registered, &r.SourceID, &r.retry, &r.Unverified,
+		&r.waiting, &r.blockerID, &r.blockerState, &r.occupied}
 }
 
-func (r *executionRow) parse() error {
+// parse decodes saved timestamps and explains eligibility using the query's state snapshot.
+func (r *executionRow) parse(now time.Time) error {
 	var err error
 	r.ScheduledAt, err = time.Parse(dbTimeLayout, r.at)
 	if err != nil {
@@ -149,14 +174,40 @@ func (r *executionRow) parse() error {
 		return err
 	}
 	r.RetryAt, err = optionalTime(r.retry)
-	return err
+	if err != nil || !r.waiting.Valid {
+		return err
+	}
+	since, err := optionalTime(r.waiting)
+	if err != nil {
+		return err
+	}
+	r.Queue = &QueueState{WaitingSeconds: max(0, int64(now.Sub(*since)/time.Second)), Reason: "ready"}
+	switch {
+	case r.blockerID != "":
+		r.Queue.Reason, r.Queue.BlockedByExecutionID = "event_"+r.blockerState, r.blockerID
+	case r.RetryAt != nil && r.RetryAt.After(now):
+		r.Queue.Reason = "retry_delay"
+	case r.occupied >= ExecutionSlots:
+		r.Queue.Reason = "slots_full"
+	}
+	return nil
 }
 
-const executionCols = `e.id,e.event_id,e.status,e.scheduled_at,e.registered_at,e.source_id,e.retry_at,e.unverified`
+const executionCols = `e.id,e.event_id,e.status,e.scheduled_at,e.registered_at,e.source_id,e.retry_at,e.unverified,
+	CASE WHEN e.status IN ('queued','retry_wait') THEN COALESCE(
+		(SELECT finished_at FROM attempts WHERE execution_id=e.id ORDER BY number DESC LIMIT 1),e.registered_at) END,
+	COALESCE(b.id,''),CASE WHEN b.unverified=1 THEN 'exit_unverified' ELSE COALESCE(b.status,'') END,
+	CASE WHEN e.status IN ('queued','retry_wait') THEN
+		(SELECT count(*) FROM executions WHERE status='running' OR unverified=1) ELSE 0 END`
+
+const executionFrom = ` FROM executions e LEFT JOIN executions b ON e.status IN ('queued','retry_wait')
+	AND b.sequence=(SELECT sequence FROM executions WHERE event_id=e.event_id AND sequence < e.sequence
+		AND ` + active + ` ORDER BY sequence LIMIT 1)`
 
 // ListExecutions reads work in registration order, optionally for a single rule.
 func (s *Store) ListExecutions(ctx context.Context, eventID string) ([]Execution, error) {
-	query := `SELECT ` + executionCols + ` FROM executions e`
+	now := time.Now()
+	query := `SELECT ` + executionCols + executionFrom
 	var args []any
 	if eventID != "" {
 		query += ` WHERE e.event_id=?`
@@ -173,7 +224,7 @@ func (s *Store) ListExecutions(ctx context.Context, eventID string) ([]Execution
 		if err := rows.Scan(r.dest()...); err != nil {
 			return nil, err
 		}
-		if err := r.parse(); err != nil {
+		if err := r.parse(now); err != nil {
 			return nil, err
 		}
 		items = append(items, r.Execution)
@@ -184,8 +235,9 @@ func (s *Store) ListExecutions(ctx context.Context, eventID string) ([]Execution
 // GetExecution reads a work item together with its attempt and notification history.
 func (s *Store) GetExecution(ctx context.Context, id string) (ExecutionDetail, error) {
 	detail := ExecutionDetail{Attempts: []Attempt{}}
+	now := time.Now()
 	rows, err := s.db.QueryContext(ctx, `SELECT `+executionCols+`,e.snapshot,e.context,
-		a.number,a.started_at,a.finished_at,a.result FROM executions e
+		a.number,a.started_at,a.finished_at,a.result`+executionFrom+`
 		LEFT JOIN attempts a ON a.execution_id=e.id WHERE e.id=? ORDER BY a.number`, id)
 	if err != nil {
 		return detail, err
@@ -200,7 +252,7 @@ func (s *Store) GetExecution(ctx context.Context, id string) (ExecutionDetail, e
 			return detail, err
 		}
 		if detail.ID == "" {
-			if err := r.parse(); err != nil {
+			if err := r.parse(now); err != nil {
 				return detail, err
 			}
 			detail.Execution = r.Execution
@@ -251,10 +303,10 @@ func (s *Store) BeginAttempt(now time.Time, boot string) (string, error) {
 	err := transact(s.db, func(tx *sql.Tx) error {
 		err := tx.QueryRow(`SELECT e.id FROM executions e
 			WHERE (e.status='queued' OR e.status='retry_wait') AND (e.status='queued' OR e.retry_at <= ?)
-			AND (SELECT count(*) FROM executions WHERE status='running' OR unverified=1) < 2
+			AND (SELECT count(*) FROM executions WHERE status='running' OR unverified=1) < ?
 			AND NOT EXISTS (SELECT 1 FROM executions WHERE event_id=e.event_id
 			                AND sequence < e.sequence AND `+active+`)
-			ORDER BY e.sequence LIMIT 1`, dbTime(now)).Scan(&id)
+			ORDER BY e.sequence LIMIT 1`, dbTime(now), ExecutionSlots).Scan(&id)
 		if err != nil {
 			return err
 		}

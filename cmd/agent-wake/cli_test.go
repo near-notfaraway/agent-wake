@@ -689,6 +689,95 @@ prompt=$(cat)`, 1)
 		})
 	})
 
+	t.Run("QueuePolicy", func(t *testing.T) {
+		Convey("Queue inspection and latest policy survive a real foreground service restart", t, func() {
+			listener, err := net.Listen("tcp4", "127.0.0.1:0")
+			So(err, ShouldBeNil)
+			addr, port := listener.Addr().String(), listener.Addr().(*net.TCPAddr).Port
+			So(listener.Close(), ShouldBeNil)
+			f := newFixture(t)
+			f.cli = os.Getenv("AGENT_WAKE_BIN")
+			f.foreground = []string{fmt.Sprintf("--webhook-port=%d", port)}
+			stop := f.start()
+			at := time.Now().Add(time.Second)
+			for i := 0; i < 2; i++ {
+				eventID := f.create(at, "hold")
+				f.waitExecution(eventID, "running", time.Now().Add(5*time.Second))
+				at = time.Now().Add(time.Second)
+			}
+			eventID := field(t, f.ok(fmt.Sprintf(`{"name":"latest","mode":"repeat","agent":"trae","work_dir":%q,
+				"instructions":"Do not use tools or change files. Return only the result object: {\"status\":\"completed\",\"summary\":\"queue-latest-smoke\",\"artifacts\":[]}",
+				"queue_policy":"latest","retry_count":0,"attempt_timeout_seconds":60,
+				"trigger":{"type":"webhook","token":"fixture-token"}}`, f.work),
+				"event", "create", "--file", "-"), "event_id")
+			client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{}}
+			defer client.CloseIdleConnections()
+			post := func(source string, expected int) string {
+				request, err := http.NewRequest(http.MethodPost, "http://"+addr+"/v1/hooks/"+eventID,
+					strings.NewReader(fmt.Sprintf(`{"source_id":%q}`, source)))
+				So(err, ShouldBeNil)
+				request.Header.Set("Authorization", "Bearer fixture-token")
+				response, err := client.Do(request)
+				So(err, ShouldBeNil)
+				defer response.Body.Close()
+				raw, err := io.ReadAll(response.Body)
+				So(err, ShouldBeNil)
+				So(response.StatusCode, ShouldEqual, expected)
+				var result reply
+				So(json.Unmarshal(raw, &result), ShouldBeNil)
+				return field(t, result.Data, "execution_id")
+			}
+			first := post("first", http.StatusAccepted)
+			second := post("second", http.StatusAccepted)
+			So(post("second", http.StatusOK), ShouldEqual, second)
+			type executionView struct {
+				Status string `json:"status"`
+				Queue  *struct {
+					Reason         string `json:"reason"`
+					WaitingSeconds int64  `json:"waiting_seconds"`
+				} `json:"queue"`
+				Attempts []json.RawMessage `json:"attempts"`
+			}
+			read := func(id string) executionView {
+				var view executionView
+				So(json.Unmarshal(f.ok("", "execution", "get", id), &view), ShouldBeNil)
+				return view
+			}
+			So(read(first).Status, ShouldEqual, "superseded")
+			So(read(first).Attempts, ShouldBeEmpty)
+			pending := read(second)
+			So(pending.Status, ShouldEqual, "queued")
+			So(pending.Queue, ShouldNotBeNil)
+			So(pending.Queue.Reason, ShouldEqual, "slots_full")
+			So(pending.Queue.WaitingSeconds, ShouldBeGreaterThanOrEqualTo, 0)
+			So(stop(syscall.SIGTERM), ShouldBeNil)
+			limit := 5 * time.Second
+			if trae := os.Getenv("AGENT_WAKE_QUEUE_TRAE_BIN"); trae != "" {
+				if !filepath.IsAbs(trae) {
+					t.Fatal("AGENT_WAKE_QUEUE_TRAE_BIN must be an absolute executable path")
+				}
+				f.bin, limit = trae, 65*time.Second
+			}
+			f.start()
+			waitUntil(t, limit, func() bool {
+				status := read(second).Status
+				return status != "queued" && status != "running"
+			})
+			So(read(second).Status, ShouldEqual, "completed")
+			if os.Getenv("AGENT_WAKE_QUEUE_TRAE_BIN") != "" {
+				So(string(f.ok("", "execution", "get", second)), ShouldContainSubstring, `"summary":"queue-latest-smoke"`)
+			}
+			So(read(second).Attempts, ShouldHaveLength, 1)
+			So(read(second).Queue, ShouldBeNil)
+			So(read(first).Status, ShouldEqual, "superseded")
+			var items []executionView
+			So(json.Unmarshal(f.ok("", "execution", "list", "--event-id", eventID), &items), ShouldBeNil)
+			So(items, ShouldHaveLength, 2)
+			So(items[0].Status, ShouldEqual, "superseded")
+			So(items[1].Status, ShouldEqual, "completed")
+		})
+	})
+
 	t.Run("ForegroundWebhook", func(t *testing.T) {
 		Convey("ForegroundWebhook", t, func() {
 			l, err := net.Listen("tcp4", "127.0.0.1:0")

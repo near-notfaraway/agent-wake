@@ -58,7 +58,7 @@ func (s *service) tick(ctx context.Context, sample func() sleep.Sample, wallNow 
 	if !ready {
 		return nil
 	}
-	for len(s.active) < 2 && ctx.Err() == nil {
+	for len(s.active) < store.ExecutionSlots && ctx.Err() == nil {
 		if err := s.dispatch(ctx, now); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				return nil

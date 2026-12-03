@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,28 @@ func TestCommandConfigValidate(t *testing.T) {
 }
 
 func TestParse(t *testing.T) {
+	Convey("Queue policy defaults to all and latest requires a repeat event", t, func() {
+		dir := t.TempDir()
+		base := fmt.Sprintf(`{"name":"fixture","mode":"repeat","agent":"trae","instructions":"Fixture","work_dir":%q,
+			"trigger":{"type":"webhook","token":"fixture-token"}`, dir)
+		for _, policy := range []string{"", `,"queue_policy":"all"`, `,"queue_policy":"latest"`} {
+			cfg, err := Parse([]byte(base + policy + `}`))
+			So(err, ShouldBeNil)
+			raw, err := json.Marshal(cfg)
+			So(err, ShouldBeNil)
+			expected := "all"
+			if policy == `,"queue_policy":"latest"` {
+				expected = "latest"
+			}
+			So(string(raw), ShouldContainSubstring, `"queue_policy":"`+expected+`"`)
+		}
+		for _, policy := range []string{`""`, `"skip"`, `null`, `1`} {
+			_, err := Parse([]byte(base + `,"queue_policy":` + policy + `}`))
+			So(err, ShouldNotBeNil)
+		}
+		_, err := Parse([]byte(strings.Replace(base, `"mode":"repeat"`, `"mode":"once"`, 1) + `,"queue_policy":"latest"}`))
+		So(err, ShouldNotBeNil)
+	})
 	Convey("Every trigger rejects non-contract fields and invalid values", t, func() {
 		dir := t.TempDir()
 		for _, trigger := range []string{
@@ -40,6 +63,20 @@ func TestParse(t *testing.T) {
 			raw := fmt.Sprintf(`{"name":"fixture","mode":"repeat","agent":"trae","instructions":"Fixture","work_dir":%q,"trigger":%s}`, dir, trigger)
 			_, err := Parse([]byte(raw))
 			So(err, ShouldNotBeNil)
+		}
+	})
+}
+
+func TestParseStored(t *testing.T) {
+	Convey("Stored rules and snapshots created without a queue policy retain all triggers", t, func() {
+		for _, raw := range []string{`{}`, `{"queue_policy":"latest"}`} {
+			cfg, err := ParseStored(raw)
+			So(err, ShouldBeNil)
+			expected := "all"
+			if raw != `{}` {
+				expected = "latest"
+			}
+			So(cfg.QueuePolicy, ShouldEqual, expected)
 		}
 	})
 }
@@ -68,6 +105,24 @@ func TestDecodeValue(t *testing.T) {
 }
 
 func TestMerge(t *testing.T) {
+	Convey("Queue policy changes are validated without rewriting historical configuration", t, func() {
+		cfg := Default()
+		cfg.Name, cfg.Mode, cfg.Agent, cfg.Instructions = "fixture", "repeat", "trae", "fixture"
+		cfg.Trigger = TriggerConfig{Type: "schedule", Cron: "* * * * *", Timezone: "UTC"}
+		updated, err := Merge([]byte(`{"queue_policy":"latest"}`), cfg, true)
+		So(err, ShouldBeNil)
+		raw, err := json.Marshal(updated)
+		So(err, ShouldBeNil)
+		So(string(raw), ShouldContainSubstring, `"queue_policy":"latest"`)
+		updated, err = Merge([]byte(`{"queue_policy":"all"}`), updated, true)
+		So(err, ShouldBeNil)
+		raw, err = json.Marshal(updated)
+		So(err, ShouldBeNil)
+		So(string(raw), ShouldContainSubstring, `"queue_policy":"all"`)
+		cfg.Mode = "once"
+		_, err = Merge([]byte(`{"queue_policy":"latest"}`), cfg, true)
+		So(err, ShouldNotBeNil)
+	})
 	Convey("Notification updates preserve the saved configuration until validated", t, func() {
 		cfg := Default()
 		cfg.Name, cfg.Mode, cfg.Agent, cfg.Instructions = "fixture", "repeat", "trae", "fixture"

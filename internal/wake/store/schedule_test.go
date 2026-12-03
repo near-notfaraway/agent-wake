@@ -10,6 +10,30 @@ import (
 )
 
 func TestStoreAdvanceDue(t *testing.T) {
+	Convey("Latest policy coalesces due cron occurrences without deleting schedule history", t, func() {
+		db := testStore(t)
+		defer db.Close()
+		base := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+		cfg := config.Default()
+		cfg.Mode, cfg.QueuePolicy = "repeat", "latest"
+		cfg.Trigger = config.TriggerConfig{Type: "schedule", Cron: "* * * * *", Timezone: "UTC"}
+		e, err := db.CreateEvent(cfg, base)
+		So(err, ShouldBeNil)
+		So(db.AdvanceDue(base.Add(3*time.Minute), time.Time{}), ShouldBeNil)
+		items, err := db.ListExecutions(context.Background(), e.ID)
+		So(err, ShouldBeNil)
+		So(items, ShouldHaveLength, 3)
+		So(items[0].Status, ShouldEqual, "superseded")
+		So(items[1].Status, ShouldEqual, "superseded")
+		So(items[2].Status, ShouldEqual, "queued")
+		So(items[2].ScheduledAt.Equal(base.Add(3*time.Minute)), ShouldBeTrue)
+		id, err := db.BeginAttempt(base.Add(3*time.Minute), "boot")
+		So(err, ShouldBeNil)
+		So(id, ShouldEqual, items[2].ID)
+		e, err = db.GetEvent(context.Background(), e.ID)
+		So(err, ShouldBeNil)
+		So(e.NextAt.Equal(base.Add(4*time.Minute)), ShouldBeTrue)
+	})
 	Convey("UTC cursors keep the local zone and distinguish both DST fall-back occurrences", t, func() {
 		db := testStore(t)
 		defer db.Close()

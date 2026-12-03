@@ -5,13 +5,13 @@ description: 管理本机 agent-wake 的定时和触发任务。用户要求管�
 
 # agent-wake
 
-通过终端调用 `agent-wake` CLI。直接提出事件操作即可使用本 Skill，例如“把资料整理事件改到上午 11 点”或“查资料整理最近一次的执行结果”。先确认目标实例可用，再查询或提交变更并回查。纯查询不启动服务、不修改配置。
+在终端用 `agent-wake` CLI 管理事件和执行。用户可直接说“把资料整理事件改到上午 11 点”或“查资料整理最近一次的执行结果”。先确认目标实例可用，再查询或提交变更；变更后回查。纯查询不启动服务，也不修改配置。
 
 ## 事件操作前检查
 
-按下节前 3 步定位实例和 CLI，并探测管理接口。已连通就直接执行用户请求，空事件列表也表示实例可用。若确认目标实例尚未初始化，先请用户初始化，例如“请先初始化 agent-wake，并指定要使用的 Agent CLI，例如 Codex”，保留原请求，初始化成功后继续。用户在同一请求里已经要求初始化时，按下节执行，无需再让用户发一遍。仅收到事件操作请求时，不擅自安装、构建 CLI 或启动服务。
+按下节的前 3 步找到目标实例和 CLI，再探测管理接口。接口能返回事件列表就可处理原请求，列表为空也算连通。如果确认实例还没初始化，先请用户初始化，例如“请先初始化 agent-wake，并指定要使用的 Agent CLI，例如 Codex”。保留原请求，等初始化成功后继续。用户已在同一请求里要求初始化时，直接按下节操作，无需让用户重发。仅收到事件操作请求时，不擅自安装或构建 CLI，也不启动服务。
 
-已选定数据目录且确认该目录尚未创建时，可判定该实例尚未初始化。`service_unavailable` 或找不到 CLI 本身不能证明未初始化。已有实例不可达时，报告数据目录和错误，核对服务是否在运行；若可能使用自定义目录，先核对实际目录。已有实例无需重新初始化。
+如果已选定数据目录，并确认它还没创建，可判定实例尚未初始化。单凭 `service_unavailable` 或找不到 CLI，不能得出这个结论。连不上已有实例时，报告数据目录和错误，再核对服务是否在运行。如果可能用了自定义目录，先查实际路径。已有实例无需重新初始化。
 
 ## 初始化与连接
 
@@ -22,8 +22,10 @@ description: 管理本机 agent-wake 的定时和触发任务。用户要求管�
    AW=$(sh "$SKILL_DIR/scripts/install.sh")
    ```
 
-   `SKILL_DIR` 必须是当前加载的、包含 `SKILL.md` 的绝对目录，不依赖终端当前目录。脚本从最新 GitHub Release 下载 `checksums.txt` 和本机对应的 `agent-wake_<系统>_<架构>.tar.gz`，校验 SHA-256 后把 CLI 和 `agent-wake-system-listener` 安装到同一目录，并检查 CLI 可执行。已安装同一构建时只读取校验清单并复用本地文件。成功时 stdout 只返回 CLI 的绝对路径，并创建或更新 `$HOME/.local/bin/agent-wake` 符号链接；读取本地构建包时增加 `--release-dir "$RELEASE_DIR"`。安装后用 `command -v agent-wake` 和 `agent-wake --help` 验证命令入口。若 `$HOME/.local/bin` 未在 `PATH` 中，当前终端先执行 `export PATH="$HOME/.local/bin:$PATH"`，并告知用户将这一行加入所用 shell 的启动文件。脚本只安装，不启动或重启服务，不修改任务数据。下载或安装失败时保留错误并停止初始化。下文的 `"$AW"` 指选定的可执行文件，`"$DATA_DIR"` 指选定的数据目录；独立的终端调用要重新传入这两个值。
-3. 运行 `"$AW" --data-dir "$DATA_DIR" event list --json` 探测管理接口。成功即复用当前实例。探测返回 `service_unavailable` 时，可用 `service status --json` 查看托管状态；前台实例不受该命令管理。只有用户已要求初始化或启动，且确定需要启动时，才继续下一步。
+   `SKILL_DIR` 必须是当前加载的 Skill 的绝对目录，里面应有 `SKILL.md`，不能根据终端当前目录推定。脚本从最新 GitHub Release 下载 `checksums.txt` 和本机对应的 `agent-wake_<系统>_<架构>.tar.gz`。校验 SHA-256 后，把 CLI 和 `agent-wake-system-listener` 装到同一目录，并检查 CLI 能否执行。相同构建已安装时，脚本只读取校验清单，复用本地文件。安装成功后，脚本会创建或更新 `$HOME/.local/bin/agent-wake` 符号链接，标准输出只打印 CLI 的绝对路径。使用本地构建包时，加上 `--release-dir "$RELEASE_DIR"`。
+
+   安装后，用 `command -v agent-wake` 和 `agent-wake --help` 验证命令入口。如果 `$HOME/.local/bin` 不在 `PATH` 中，先在当前终端执行 `export PATH="$HOME/.local/bin:$PATH"`，再告知用户把这一行加到所用 shell 的启动文件。脚本不会启动或重启服务，也不会改动任务数据。下载或安装失败时，保留错误并停止初始化。下文的 `"$AW"` 是选定的可执行文件，`"$DATA_DIR"` 是选定的数据目录；每次独立调用都要传入这两个值。
+3. 运行 `"$AW" --data-dir "$DATA_DIR" event list --json` 探测管理接口。连通后直接复用该实例。如果返回 `service_unavailable`，可用 `service status --json` 查看托管状态；该命令不管理前台实例。只有用户已要求初始化或启动，且确实需要启动时，才继续下一步。
 4. 启动前确认使用哪个已配置并登录的 Agent。用 `command -v` 定位 `traecli`、`codex`、`claude` 或 `doubao`，验证为绝对路径的可执行文件。用户未指定且只有一个已知可用的 Agent 时用它；多选且无法从任务判断时询问。沿用该 CLI 的配置、权限和会话设置。需要常驻且获准注册系统服务时，用下例启动（示例为 Codex；其他分别用 `--trae-bin`、`--claude-bin`、`--doubao-bin`）。macOS 注册当前用户的 LaunchAgent，Linux 注册 systemd 用户服务。只需要临时实例或没有用户服务管理器时，用相同参数运行 `service foreground`，保持进程运行。仅在用户需要 Webhook 时设置 `--webhook-port`。
 
    ```sh
@@ -34,17 +36,17 @@ description: 管理本机 agent-wake 的定时和触发任务。用户要求管�
 
 ## 升级
 
-「升级 agent-wake」默认更新当前使用的 Skill 和配套程序，并切换目标服务正在运行的版本。「只更新 Skill」到第一步为止；「只升级程序」跳过第一步。普通事件操作和初始化不触发升级。
+「升级 agent-wake」会更新当前使用的 Skill 和配套程序，并将正在运行的目标服务切到新构建。「只更新 Skill」只做第一步；「只升级程序」从第二步开始。普通事件操作和初始化不会触发升级。
 
 1. **更新 Skill。** 确定当前加载的 `SKILL_DIR` 和安装范围。用 `npx skills` 全局安装的，运行 `npx skills update agent-wake -g`；项目安装的，在对应项目运行 `npx skills update agent-wake -p`。手动安装的，只从[官方仓库](https://github.com/near-notfaraway/agent-wake/tree/master/skills/agent-wake)获取完整 `skills/agent-wake/` 目录，无需克隆仓库。验证 `SKILL.md`、`scripts/install.sh` 和引用文件后替换原安装目录，保留旧 Skill 直到替换成功。重新读取更新后的 `SKILL.md`；若只更新 Skill，完成后报告结果。
 2. **核对现有实例。** 按「初始化与连接」定位数据目录，但只读探测。用 `service status --json` 找到托管目标，再从 LaunchAgent 的 `ProgramArguments` 或 systemd 对应 unit 的 `ExecStart` 读取实际可执行文件和启动参数；前台服务从已确认的原启动命令读取。保留原二进制的实际绝对路径、数据目录、托管方式和所有启动选项，包括 Agent 路径及配置目录、Webhook 端口和自定义 `--launch-agent-dir`。保存配置供回退。多实例时只切换已确认的目标；不能确认原启动方式、参数或回退路径时不停止服务。若现有 Linux 监听器由管理员授予了 `CAP_NET_ADMIN`，请先让管理员按原部署方式准备新监听器，再切换服务；安装脚本不会自行授权。
-3. **安装并检查程序。** 用更新后的 Skill 路径执行 `AW=$(sh "$SKILL_DIR/scripts/install.sh")`，以 `"$AW" --version` 查询 CLI 版本。用 `"$AW" service start --help` 或 `"$AW" service foreground --help` 核对原参数能否沿用。按安装目录或两个可执行文件的校验值比较新旧构建，不能仅凭 CLI 版本号判断。同一构建不重启；没有运行中的目标服务，只更新安装，不初始化或改变其停用状态。若旧参数不再支持，先解决兼容问题，再切换服务。
-4. **切换并核对。** 用 `execution list --json` 检查是否有 `running` 的执行；选择空闲窗口，停服前再检查一次。有任务运行时保留旧服务，等任务结束后再切换。托管服务用旧二进制执行 `service stop`，确认停止后备份整个数据目录，再用 `"$AW"`、原数据目录和已核对的参数执行 `service start`；前台实例按原方式退出并启动。保留数据目录内的原文件。启动后核对服务实际运行的路径、`event list --json` 和 `execution list --json`，确认原有事件及历史仍可查询。若启用了系统事件或 Webhook，一并核对对应能力已恢复，无需触发正式任务。
-5. **处理失败并报告。** 下载、校验或配置检查失败时保留原服务；停服备份失败时恢复旧服务，不启动新版。新服务启动或验证失败时，先确认它已停止，再用旧二进制和原配置恢复并回查。若旧版无法读取现有数据，保留当前数据后再使用停服备份恢复。报告 Skill、CLI 和后台服务各自的结果；若服务仍在运行旧构建，说明原因和剩余步骤。
+3. **安装并检查程序。** 用更新后的 Skill 路径执行 `AW=$(sh "$SKILL_DIR/scripts/install.sh")`，再用 `"$AW" --version` 查询 CLI 版本。用 `"$AW" service start --help` 或 `"$AW" service foreground --help` 核对原参数是否仍受支持。比较新旧构建时，看安装目录或两个可执行文件的校验值，不能只看 CLI 版本号。构建相同就不用重启。如果目标服务未运行，只更新安装，不初始化，也不改变停用状态。旧参数如果已不受支持，先解决兼容问题，再切换服务。
+4. **切换并核对。** 用 `execution list --json` 查看是否有 `running` 的执行。有任务在运行就等它结束，停服前再确认一次。托管服务用旧二进制执行 `service stop`，确认停止后备份整个数据目录，再用 `"$AW"`、原数据目录和已核对的参数执行 `service start`。前台实例按原方式退出并启动。保留数据目录中的原文件。启动后核对服务实际运行的路径，并用 `event list --json` 和 `execution list --json` 确认原有事件和执行历史仍可查询。如果启用了系统事件或 Webhook，也要确认这些能力已恢复，无需触发正式任务。
+5. **处理失败并报告。** 下载、校验或配置检查失败时，保留原服务。如果停服后备份失败，恢复旧服务，不启动新版。新服务启动或验证失败时，先确认新版已停止，再用旧二进制和原配置恢复服务，随后回查。如果旧版无法读取现有数据，先保留当前数据，再从停服时的备份恢复。分别报告 Skill、CLI 和后台服务的结果。如果服务仍在运行旧构建，说明原因和剩余步骤。
 
 ## 查询与变更
 
-命令统一加 `--json`。读取成功响应的 `data`，失败时保留退出状态并说明 `error.code` 和 `error.message`。可运行 `"$AW" help event` 或 `"$AW" help execution` 查看当前版本支持的命令。
+调用时统一加 `--json`。成功时读 `data`；失败时保留退出状态，并说明 `error.code` 和 `error.message`。用 `"$AW" help event` 或 `"$AW" help execution` 查看当前版本支持的命令。
 
 | 用户意图 | `--data-dir "$DATA_DIR"` 后的子命令 |
 | --- | --- |

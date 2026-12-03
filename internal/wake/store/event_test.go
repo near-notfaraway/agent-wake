@@ -170,6 +170,40 @@ func TestStoreListTriggerEvents(t *testing.T) {
 }
 
 func TestStoreManageEvent(t *testing.T) {
+	Convey("Changing queue policy applies at the next distinct trigger and preserves execution snapshots", t, func() {
+		db := testStore(t)
+		defer db.Close()
+		now := time.Now()
+		cfg := conditionConfig(t)
+		e, err := createTestEvent(db, cfg)
+		So(err, ShouldBeNil)
+		first, _, err := db.RegisterTrigger(e.ID, "first", e.Revision, now, now, nil)
+		So(err, ShouldBeNil)
+		second, _, err := db.RegisterTrigger(e.ID, "second", e.Revision, now, now, nil)
+		So(err, ShouldBeNil)
+		e, err = db.ManageEvent(e.ID, "update", []byte(`{"queue_policy":"latest"}`), now, nil)
+		So(err, ShouldBeNil)
+		detail, err := db.GetExecution(context.Background(), first)
+		So(err, ShouldBeNil)
+		So(detail.Status, ShouldEqual, "queued")
+		So(detail.Snapshot.QueuePolicy, ShouldEqual, "all")
+		third, _, err := db.RegisterTrigger(e.ID, "third", e.Revision, now, now, nil)
+		So(err, ShouldBeNil)
+		for _, id := range []string{first, second} {
+			detail, err := db.GetExecution(context.Background(), id)
+			So(err, ShouldBeNil)
+			So(detail.Status, ShouldEqual, "superseded")
+			So(detail.Snapshot.QueuePolicy, ShouldEqual, "all")
+		}
+		e, err = db.ManageEvent(e.ID, "update", []byte(`{"queue_policy":"all"}`), now, nil)
+		So(err, ShouldBeNil)
+		_, _, err = db.RegisterTrigger(e.ID, "fourth", e.Revision, now, now, nil)
+		So(err, ShouldBeNil)
+		detail, err = db.GetExecution(context.Background(), third)
+		So(err, ShouldBeNil)
+		So(detail.Status, ShouldEqual, "queued")
+		So(detail.Snapshot.QueuePolicy, ShouldEqual, "latest")
+	})
 	Convey("Management revisions preserve snapshots and enforce legal state changes", t, func() {
 		db := testStore(t)
 		defer db.Close()

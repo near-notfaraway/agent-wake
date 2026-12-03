@@ -25,6 +25,7 @@ type Config struct {
 	RetryCount           int                 `json:"retry_count"`                   // Maximum additional attempts.
 	RetryIntervalSeconds int                 `json:"retry_interval_seconds"`        // Delay before another attempt.
 	DedupeAfterFinish    bool                `json:"dedupe_after_finish,omitempty"` // Whether finished executions still block duplicate deliveries.
+	QueuePolicy          string              `json:"queue_policy,omitempty"`        // Keeps all triggers or only the latest never-started execution.
 	Notification         *NotificationConfig `json:"notification,omitempty"`        // Optional delivery settings.
 	ParentExecutionID    string              `json:"parent_execution_id,omitempty"` // Execution referenced by a follow-up rule.
 	Parent               *ParentSnapshot     `json:"parent,omitempty"`              // Saved context for the follow-up run.
@@ -35,7 +36,7 @@ func Parse(data []byte) (Config, error) {
 }
 
 func Default() Config {
-	return Config{TimeoutSeconds: 1800, RetryCount: 3, RetryIntervalSeconds: 300}
+	return Config{TimeoutSeconds: 1800, RetryCount: 3, RetryIntervalSeconds: 300, QueuePolicy: "all"}
 }
 
 // ParseStored applies defaults without revalidating paths or historical configurations.
@@ -57,6 +58,7 @@ func Merge(data []byte, cfg Config, update bool) (Config, error) {
 		"instructions": &cfg.Instructions, "work_dir": &workDir,
 		"trigger": &trigger, "attempt_timeout_seconds": &cfg.TimeoutSeconds,
 		"retry_count": &cfg.RetryCount, "retry_interval_seconds": &cfg.RetryIntervalSeconds,
+		"queue_policy": &cfg.QueuePolicy,
 		"notification": &notification,
 	}
 	if !update {
@@ -89,6 +91,12 @@ func Merge(data []byte, cfg Config, update bool) (Config, error) {
 	}
 	if cfg.Mode == "once" && cfg.DedupeAfterFinish {
 		return cfg, fmt.Errorf("dedupe_after_finish applies only to repeat events")
+	}
+	if cfg.QueuePolicy != "all" && cfg.QueuePolicy != "latest" {
+		return cfg, fmt.Errorf("queue_policy must be all or latest")
+	}
+	if cfg.QueuePolicy == "latest" && cfg.Mode != "repeat" {
+		return cfg, fmt.Errorf("queue_policy latest applies only to repeat events")
 	}
 	if workDir != nil || !update {
 		if workDir != nil {

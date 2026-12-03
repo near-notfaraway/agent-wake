@@ -1,10 +1,10 @@
 # 使用指南
 
-日常使用可以交给 Skill。本文说明手动安装、服务管理及任务的详细行为；入门示例见 [README](../README.md)。
+日常操作可以交给 Skill，入门示例见 [README](../README.md)。要手动安装、管理服务或了解任务如何运行，可参考本指南。
 
 ## 安装 Skill
 
-让 Agent 安装或使用 `npx skills` 的方法见 [README](../README.md)。手动安装时，只需获取仓库的 [`skills/agent-wake/`](https://github.com/near-notfaraway/agent-wake/tree/master/skills/agent-wake) 目录，保留其文件结构，再把整个 `agent-wake/` 放到客户端识别的 Skill 目录，例如 TRAE 项目内的 `.trae/skills/agent-wake/`。
+通过 Agent 或 `npx skills` 安装的步骤见 [README](../README.md)。手动安装时，从仓库获取完整的 [`skills/agent-wake/`](https://github.com/near-notfaraway/agent-wake/tree/master/skills/agent-wake) 目录，保留原有结构，再把 `agent-wake/` 放到客户端识别的位置，例如 TRAE 项目内的 `.trae/skills/agent-wake/`。
 
 ## 预编译安装
 
@@ -16,7 +16,7 @@ AW=$(sh "$SKILL_DIR/scripts/install.sh")
 "$AW" --help
 ```
 
-默认安装到 `~/.local/share/agent-wake/packages/bundle-<包的SHA-256>/`，CLI 和监听器放在同一个目录。若设置了绝对路径的 `XDG_DATA_HOME`，则使用其下的 `agent-wake/`。脚本同时创建或更新 `~/.local/bin/agent-wake` 符号链接，stdout 只输出 CLI 的绝对路径；最近安装路径另存于 `agent-wake/current`。每次安装先读取最新校验清单，同一构建直接复用，不重复下载；新构建按包的 SHA-256 单独保存，不会覆盖旧二进制。
+CLI 和监听器默认装在同一个目录：`~/.local/share/agent-wake/packages/bundle-<包的SHA-256>/`。如果 `XDG_DATA_HOME` 指向绝对路径，脚本会改用其下的 `agent-wake/`。脚本会创建或更新符号链接 `~/.local/bin/agent-wake`，标准输出只打印 CLI 的绝对路径，并把最近一次安装的路径记在 `agent-wake/current`。安装时先读取最新校验清单：相同构建直接复用，新构建按包的 SHA-256 另存一份，不覆盖旧二进制。
 
 若 `~/.local/bin` 尚未在 `PATH` 中，执行以下命令，并将第一行加入所用 shell 的启动文件（例如 zsh 的 `~/.zshrc` 或 bash 的 `~/.bashrc`），让新终端也能直接使用：
 
@@ -40,7 +40,7 @@ AW=$(sh "$SKILL_DIR/scripts/install.sh" --release-dir "$RELEASE_DIR")
 
 ## 升级
 
-对 Agent 说「升级 agent-wake」，即可更新 Skill 和程序。Skill 会在任务空闲时切换运行中的目标服务，保留原启动配置、事件和执行历史。也可以说「只更新 agent-wake Skill」或「只升级 agent-wake 程序」。
+对 Agent 说「升级 agent-wake」，会一起更新 Skill 和程序。等没有任务运行时，Skill 再切换目标服务，保留原启动配置、事件和执行历史。只更新其中一项时，可以说「只更新 agent-wake Skill」或「只升级 agent-wake 程序」。
 
 如果已安装的 Skill 还不认识这条指令，可以说：
 
@@ -48,7 +48,7 @@ AW=$(sh "$SKILL_DIR/scripts/install.sh" --release-dir "$RELEASE_DIR")
 
 用 `npx skills` 全局安装的用户也可以先运行 `npx skills update agent-wake -g`，再说「只升级 agent-wake 程序」。
 
-手动升级程序时，先按「预编译安装」下载并校验新二进制。安装脚本只更新命令入口，后台仍使用启动时的二进制。记录原可执行文件路径与启动参数；等任务结束后停止旧服务并备份数据目录，再用新二进制、原参数和同一数据目录启动，确认运行路径、事件列表和执行历史。完整步骤见 [Skill 升级流程](../skills/agent-wake/SKILL.md#升级)。
+手动升级时，先按「预编译安装」下载并校验新二进制。脚本会更新命令入口，已经运行的服务仍用原二进制。记下原可执行文件路径和启动参数，等任务结束后停止服务并备份数据目录。用新二进制、原参数和同一数据目录启动，再核对实际运行路径，并确认事件和执行历史仍可查询。完整步骤见 [Skill 升级流程](../skills/agent-wake/SKILL.md#升级)。
 
 ## 启动服务
 
@@ -56,14 +56,14 @@ AW=$(sh "$SKILL_DIR/scripts/install.sh" --release-dir "$RELEASE_DIR")
 
 直接运行 `./agent-wake` 或加 `--help` 可查看命令列表。用 `./agent-wake help event` 查看分类帮助，用 `./agent-wake service start --help` 查看具体参数。`./agent-wake --version` 查询 CLI 版本。帮助和版本查询无需指定数据目录或启动服务；加 `--json` 时，帮助文本在 `data.usage`，版本在 `data.version`。
 
-请为 `DATA_DIR` 指定一个较短的专用绝对路径：Unix socket 的完整路径不能超过 103 字节。若目录已存在，所有者必须是当前用户，权限必须为 `0700`。
+给 `DATA_DIR` 指定一个较短的专用绝对路径，确保 Unix socket 的完整路径不超过 103 字节。已有目录必须归当前用户所有，权限为 `0700`。
 
 ```sh
 ./agent-wake --data-dir "$DATA_DIR" service start \
   --trae-bin "$TRAE_BIN"
 ```
 
-四种 Agent 都默认沿用服务运行用户的 CLI 配置、登录状态和权限设置。启动时使用该用户已能在终端运行的 CLI；只有需要覆盖配置目录时才传对应选项。后台服务使用自己的进程环境，终端临时设置的环境变量不会自动带入。排查后台调用时，应核对运行用户、工作目录、环境和参数。
+四种 Agent 默认都沿用服务运行用户的 CLI 配置、登录状态和权限。先用该用户在终端确认 CLI 能运行，再启动服务；需要另用配置目录时才传对应选项。后台服务有自己的进程环境，不会自动继承终端临时设置的环境变量。后台调用出问题时，核对运行用户、工作目录、环境和参数。
 
 TRAE 和 Codex 执行器默认跳过 Git 仓库检查。Claude Code 和 Doubao 不要求工作目录是 Git 仓库。四种 Agent 都使用事件的 `work_dir`。
 
@@ -108,7 +108,7 @@ Linux 需要运行中的 systemd 用户管理器，unit 文件保存在 `~/.conf
 
 `--file -` 表示从标准输入读取 JSON；省略 `--event-id` 会列出所有执行。使用 `--json` 时，成功响应包含 `data`，失败响应包含 `error.code` 和 `error.message`，且命令返回非零退出码。SQLite 由服务写入。
 
-创建 JSON、触发类型、默认值和更新规则见[事件配置](../skills/agent-wake/references/event-config.md)。服务没有配置事件指定的 Agent CLI 时，执行进入 `needs_user`。配置并重启服务后，可用 `execution continue` 继续原执行。
+创建事件所需的 JSON、触发类型、默认值和更新规则见[事件配置](../skills/agent-wake/references/event-config.md)。如果服务没有配置事件指定的 Agent CLI，该次执行会进入 `needs_user`。配置 CLI 并重启服务后，可用 `execution continue` 继续原执行。
 
 ## 监听应用启动与退出
 
@@ -148,11 +148,21 @@ Linux 需要运行中的 systemd 用户管理器，unit 文件保存在 `~/.conf
 
 > 基于这个执行创建一次性的「评审复核」：五分钟后用 Claude Code 在同一个项目目录复核报告，把原执行 ID 设为 `parent_execution_id`，将复核结论保存为新报告。
 
-服务需配置 Claude Code。复核有自己的触发规则，需显式创建；原任务完成后不会自动启动下一步。
+先为服务配置 Claude Code。复核是另一个有独立触发规则的事件，需要手动创建；原任务完成时不会自动启动复核。
 
 ## 排队、停止与恢复
 
-所有 Agent 共用两个执行槽；槽满时，到期任务仍会登记并排队。服务停机、系统睡眠或事件暂停时错过的日程只记历史，不补跑。一次性任务会标记为 `missed`，周期任务等待下一次正常时刻。已登记的执行和重试不受此限制。执行详情包含登记时的配置、触发上下文、每次尝试和结果。
+所有 Agent 共用两个执行槽。槽满时，服务仍会登记到期任务，让它们排队等待。停机、系统睡眠或事件暂停期间错过的日程只记历史，不补跑：一次性任务标为 `missed`，周期任务等到下一次正常触发。这条规则不影响已登记的执行和重试。执行详情记录了登记时的配置、触发上下文、每次尝试和结果。
+
+同一事件按登记顺序逐个执行。如果前一项在等重试、等用户处理，或其旧进程是否退出还未确认，后面的执行也要等。用 `execution list` 和 `execution get` 查询时，处于 `queued`、`retry_wait` 的执行会返回 `queue`：
+
+- `waiting_seconds`：从登记或上次尝试结束到查询时的等待秒数，不包含先前尝试的运行时间。
+- `reason`：`ready` 表示可以调度，`slots_full` 表示执行槽已满，`retry_delay` 表示还没到重试时间。`event_queued`、`event_running`、`event_retry_wait`、`event_needs_user`、`event_exit_unverified` 表示在等同一事件中更早的执行。
+- `blocked_by_execution_id`：仅在等待同一事件的前序执行时返回，值为该前序执行的 ID。
+
+默认 `queue_policy: "all"` 会保留每次独立触发。周期报告、状态刷新等重复事件如果只关心最新状态，可在创建或更新时设置 `queue_policy: "latest"`。每次收到未被去重的新触发，服务会把同一事件中从未开始的旧 `queued` 执行标为 `superseded`，再登记新执行。最新以登记顺序为准，与载荷中的业务时间无关。被替代的记录仍可查，但不会执行或发送执行结果通知。
+
+latest 会保留已经尝试过的执行，包括运行中、等待重试、等待用户处理或尚未确认旧进程退出的执行。切到 latest 时不会立即清理队列，等下次有新触发才会替代符合条件的旧任务。告警、文件或 Webhook 请求需要逐条处理时，保持 all。
 
 Linux 以恢复后的第一次稳定采样作为睡眠结束边界，紧贴唤醒时刻的任务也可能被记为错过。如果内核既没有在时钟中累计挂起时间，也没有提供可读的成功挂起计数，服务无法识别这次睡眠。
 
