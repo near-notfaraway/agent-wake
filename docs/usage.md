@@ -132,6 +132,8 @@ Linux 需要运行中的 systemd 用户管理器，unit 文件保存在 `~/.conf
 
 ## 查询通知状态
 
+要在任务结束后收到通知，可以让 Agent 按[飞书](../skills/agent-wake/references/feishu-notification.md)、[企业微信](../skills/agent-wake/references/wecom-notification.md)、[SMTP 邮件](../skills/agent-wake/references/smtp-notification.md)或 [macOS 通知栏](../skills/agent-wake/references/macos-notification.md)配方配置发送命令。先在对应的后台环境试发，确认后再保存事件配置。
+
 通知失败时，先用 `execution get` 查看通知状态、尝试次数和下次重试时间。通知重试不会重新执行 Agent。通知字段和试发步骤见[事件配置](../skills/agent-wake/references/event-config.md)。
 
 ## 进阶示例
