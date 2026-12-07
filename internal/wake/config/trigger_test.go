@@ -40,6 +40,34 @@ func TestParseTrigger(t *testing.T) {
 				So(err, ShouldNotBeNil)
 			}
 		})
+		Convey("Session unlock needs no application identity and cannot recover past unlocks", func() {
+			cfg, err := parseTrigger([]byte(`{"type":"system","event":"session.unlock","dedupe":"day","timezone":"Asia/Shanghai"}`), TriggerConfig{}, "repeat")
+			So(err, ShouldBeNil)
+			So(cfg.OnStart, ShouldEqual, "ignore")
+			So(cfg.Platform(), ShouldBeEmpty)
+			for _, raw := range []string{
+				`{"type":"system","event":"session.unlock","bundle_id":"com.spotify.client"}`,
+				`{"type":"system","event":"session.unlock","executable":"/bin/true"}`,
+				`{"type":"system","event":"session.unlock","on_start":"today"}`,
+			} {
+				_, err := parseTrigger([]byte(raw), TriggerConfig{}, "repeat")
+				So(err, ShouldNotBeNil)
+			}
+		})
+		Convey("System wake has no application identity or startup recovery", func() {
+			cfg, err := parseTrigger([]byte(`{"type":"system","event":"system.wake","dedupe":"day"}`), TriggerConfig{}, "repeat")
+			So(err, ShouldBeNil)
+			So(cfg.Platform(), ShouldBeEmpty)
+			So(cfg.OnStart, ShouldEqual, "ignore")
+			for _, raw := range []string{
+				`{"type":"system","event":"system.wake","bundle_id":"com.example.App"}`,
+				`{"type":"system","event":"system.wake","executable":"/bin/true"}`,
+				`{"type":"system","event":"system.wake","on_start":"today"}`,
+			} {
+				_, err := parseTrigger([]byte(raw), TriggerConfig{}, "repeat")
+				So(err, ShouldNotBeNil)
+			}
+		})
 		for _, raw := range []string{
 			`[]`, `null`, `{"type":"other"}`, `{"type":"webhook"}`, `{"type":"webhook","token":"has space"}`,
 			`{"type":"script","command":"/bin/sh","interval_seconds":0}`, `{"type":"file","directory":"/missing","glob":"*"}`,

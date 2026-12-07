@@ -110,9 +110,9 @@ Linux 需要运行中的 systemd 用户管理器，unit 文件保存在 `~/.conf
 
 创建事件所需的 JSON、触发类型、默认值和更新规则见[事件配置](../skills/agent-wake/references/event-config.md)。如果服务没有配置事件指定的 Agent CLI，该次执行会进入 `needs_user`。配置 CLI 并重启服务后，可用 `execution continue` 继续原执行。
 
-## 监听应用启动与退出
+## 监听应用、解锁、唤醒与网络恢复
 
-`system` 应用事件使用预编译包随附的独立进程 `agent-wake-system-listener`，无需自行编译。服务在有启用的系统事件规则时按需启动监听器，监听器与 CLI 保持在同一目录。
+`system` 事件使用预编译包随附的独立进程 `agent-wake-system-listener`，无需自行编译。服务在有启用的系统事件规则时按需启动监听器，监听器与 CLI 保持在同一目录。
 
 用同一个数据目录查询监听能力：
 
@@ -129,6 +129,18 @@ Linux 需要运行中的 systemd 用户管理器，unit 文件保存在 `~/.conf
 ```
 
 服务停机期间启动又退出的应用无法补登记。
+
+屏幕解锁使用 `{"type":"system","event":"session.unlock"}`，不填 `bundle_id` 或 `executable`。默认每次解锁触发；设置 `"dedupe":"day"` 后，每个配置时区的自然日只触发一次。重复事件还需在创建时设置 `"dedupe_after_finish":true`。亮屏、切换到活动会话和发出解锁请求都不算解锁，服务停机期间发生的解锁也不会补登记。
+
+macOS 服务须运行在当前用户的图形会话中，通过系统分布式解锁通知监听。Linux 支持向 systemd-logind 更新 `LockedHint` 的 GNOME、KDE 桌面，订阅当前用户本地图形会话从锁定到解锁的状态变化，无需进程监听所用的 `CAP_NET_ADMIN`。SSH、纯终端以及不向 logind 报告锁定状态的桌面不产生此事件。`system capabilities` 列出实现的事件类型；实际能否采集仍需创建规则并检查监听状态及解锁后的执行记录。
+
+系统唤醒使用 `{"type":"system","event":"system.wake"}`，不填应用标识。macOS 监听 `NSWorkspace.didWakeNotification`；Linux 监听 logind 的 `PrepareForSleep` 睡眠周期结束信号，无需桌面环境，也无需 `CAP_NET_ADMIN`。Linux 通过 logind 发起的挂起或休眠恢复可产生此事件；直接绕过 logind 的睡眠操作不在监听范围内。只打开屏幕、解锁或重新连接 SSH 不产生唤醒事件。
+
+唤醒事件同样支持 `occurrence` 和 `day` 去重，不补登记服务停机期间的唤醒。睡眠后唤醒并解锁会分别产生 `system.wake` 和 `session.unlock`，可按需要只配置其中一种。内部睡眠监测继续处理错过的日程，与这两类用户事件各自独立。
+
+网络恢复使用 `{"type":"system","event":"network.online"}`，不填应用标识。监听系统网络路径从不可用到可用的变化，启动时已经在线不会触发，持续在线时切换网卡也不会重复触发。支持 `occurrence` 和 `day` 去重，不补历史事件，也不接受 `on_start: "today"`。
+
+macOS 使用 `NWPathMonitor` 的网络路径状态；Linux 订阅内核 rtnetlink 的网卡、地址和路由通知，以主路由表中存在 IPv4 或 IPv6 默认路由、对应网卡已启用且链路可用，并具有同族非链路本地地址为在线条件。Linux 无需桌面、NetworkManager 或额外权限；仅在自定义策略路由表中配置默认路由的网络不在该判定范围内。网络路径可用不代表某个网站可访问，DNS、门户认证或外部服务故障不单独产生此事件。唤醒后如果网络先不可用再恢复，会分别登记唤醒和网络恢复。
 
 ## 查询通知状态
 

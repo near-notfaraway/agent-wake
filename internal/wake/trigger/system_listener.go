@@ -32,7 +32,7 @@ func SystemSupported() bool { return runtime.GOOS == "darwin" || runtime.GOOS ==
 // SystemCapability describes support and the current subscription on this host.
 type SystemCapability struct {
 	Platform string   `json:"platform"`         // Platform of the service.
-	Events   []string `json:"events"`           // Application notifications implemented on this platform.
+	Events   []string `json:"events"`           // Native notifications implemented on this platform.
 	Status   string   `json:"status"`           // Listener availability and subscription state.
 	Reason   string   `json:"reason,omitempty"` // Details about an unavailable or failed source.
 }
@@ -40,10 +40,10 @@ type SystemCapability struct {
 func (w *SystemWatch) Capability() SystemCapability {
 	result := SystemCapability{Platform: runtime.GOOS, Events: []string{}}
 	if !SystemSupported() {
-		result.Status, result.Reason = "unsupported", "system application events are not implemented on "+runtime.GOOS
+		result.Status, result.Reason = "unsupported", "system events are not implemented on "+runtime.GOOS
 		return result
 	}
-	result.Events = []string{config.ApplicationLaunch, config.ApplicationTerminate}
+	result.Events = []string{config.ApplicationLaunch, config.ApplicationTerminate, config.SessionUnlock, config.SystemWake, config.NetworkOnline}
 	if _, err := systemListenerPath(); err != nil {
 		result.Status, result.Reason = "unavailable", err.Error()
 		return result
@@ -127,10 +127,14 @@ type systemRequest struct {
 	Request     uint64           `json:"request"`               // Monotonic update identifier.
 	Launch      bool             `json:"launch"`                // Forward application launches.
 	Terminate   bool             `json:"terminate"`             // Forward application terminations.
+	Unlock      bool             `json:"unlock"`                // Forward session unlocks.
+	Wake        bool             `json:"wake"`                  // Forward system wake notifications.
+	Network     bool             `json:"network"`               // Forward network unavailable-to-available transitions.
 	Snapshot    bool             `json:"snapshot"`              // Report running applications before acknowledging.
 	Executables map[string]uint8 `json:"executables,omitempty"` // Linux paths and lifecycle event mask.
 }
 
+// request combines enabled rules into one native subscription and its revision map.
 func (w *SystemWatch) request(id uint64) (systemRequest, map[string]int64, map[string]int64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -138,7 +142,7 @@ func (w *SystemWatch) request(id uint64) (systemRequest, map[string]int64, map[s
 	rules, snapshots := make(map[string]int64), make(map[string]int64)
 	for key, rule := range w.rules {
 		t := rule.event.Config.Trigger
-		if t.Platform() != runtime.GOOS {
+		if platform := t.Platform(); platform != "" && platform != runtime.GOOS {
 			continue
 		}
 		if t.Executable != "" {
@@ -153,6 +157,9 @@ func (w *SystemWatch) request(id uint64) (systemRequest, map[string]int64, map[s
 		}
 		req.Launch = req.Launch || t.Event == config.ApplicationLaunch
 		req.Terminate = req.Terminate || t.Event == config.ApplicationTerminate
+		req.Unlock = req.Unlock || t.Event == config.SessionUnlock
+		req.Wake = req.Wake || t.Event == config.SystemWake
+		req.Network = req.Network || t.Event == config.NetworkOnline
 		rules[key] = rule.event.Revision
 		if rule.snapshot {
 			snapshots[key] = rule.event.Revision
@@ -216,6 +223,7 @@ func (w *SystemWatch) listen(ctx context.Context, db *store.Store) (error, error
 func (w *SystemWatch) exchange(ctx context.Context, db *store.Store, send func(systemRequest) error, signals <-chan systemSignal) (error, error) {
 	var active, pending, snapshots map[string]int64
 	var request uint64
+	var previous systemRequest
 	var deadline <-chan time.Time
 	dirty := true
 	for {
@@ -225,9 +233,17 @@ func (w *SystemWatch) exchange(ctx context.Context, db *store.Store, send func(s
 			if len(rules) == 0 {
 				return nil, nil
 			}
+			// Reopen Linux subscriptions when their native sources change.
+			if runtime.GOOS == "linux" && previous.Request != 0 && ((previous.Unlock != req.Unlock) ||
+				(previous.Wake != req.Wake) ||
+				(previous.Network != req.Network) ||
+				(len(previous.Executables) != 0 && len(req.Executables) == 0)) {
+				return nil, nil
+			}
 			if err := send(req); err != nil {
 				return errors.New("system listener subscription write failed"), nil
 			}
+			previous = req
 			active = retainActive(active, rules)
 			pending, snapshots, dirty = rules, recovery, false
 			deadline = time.After(3 * time.Second)

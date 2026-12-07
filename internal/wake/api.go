@@ -150,7 +150,7 @@ func (s *service) changeEvent(id, action string, raw []byte) (store.Event, error
 
 func (s *service) withTriggerStatus(e store.Event) store.Event {
 	if s.system != nil && e.Config.Trigger.Type == "system" && e.Status == "enabled" {
-		if !trigger.SystemSupported() || e.Config.Trigger.Platform() != runtime.GOOS {
+		if platform := e.Config.Trigger.Platform(); !trigger.SystemSupported() || (platform != "" && platform != runtime.GOOS) {
 			e.TriggerStatus = "unsupported"
 		} else {
 			e.TriggerStatus = s.system.RuleStatus(e.ID, e.Revision)
@@ -163,14 +163,14 @@ func (s *service) checkTrigger(t config.TriggerConfig) error {
 	if t.Type != "system" {
 		return nil
 	}
-	if t.Platform() != runtime.GOOS {
+	if platform := t.Platform(); platform != "" && platform != runtime.GOOS {
 		return &Problem{"invalid_argument", "system application identity must match the service platform"}
 	}
 	if s.system == nil {
 		return &Problem{"service_unavailable", "system listener is not initialized"}
 	}
 	if !trigger.SystemSupported() {
-		return &Problem{"invalid_argument", "system application events are not implemented on " + runtime.GOOS}
+		return &Problem{"invalid_argument", "system events are not implemented on " + runtime.GOOS}
 	}
 	if err := trigger.CheckSystemListener(); err != nil {
 		return &Problem{"service_unavailable", err.Error()}

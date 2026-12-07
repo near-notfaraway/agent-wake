@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/bytedance/mockey v1.4.8
+	github.com/godbus/dbus/v5 v5.2.2
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/smartystreets/goconvey v1.8.1

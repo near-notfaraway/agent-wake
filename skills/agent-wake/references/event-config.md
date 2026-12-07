@@ -24,7 +24,7 @@ JSON
 | `webhook` | 配置 `type` 和保密的 `token`，服务需启用 `--webhook-port`。调用方用 `Authorization: Bearer <令牌>` 向 `http://127.0.0.1:<端口>/v1/hooks/<事件ID>` 发 POST。服务只保存令牌摘要，查询、执行快照和通知不返回原令牌。 |
 | `condition` | `{"type":"condition","command":"/usr/bin/test","args":["-f","ready.txt"]}`。退出码 0 为成立、1 为不成立；首次成立或从不成立变为成立时触发。其他退出码及超时记为错误，保留上次有效状态。 |
 | `script` | `{"type":"script","command":"/Users/example/bin/check-ready"}`。退出码 0 且标准输出为空时不触发；有输出时必须是一个触发 JSON 对象。非零退出、超时或非法输出只记触发错误。 |
-| `system` | `{"type":"system","event":"application.launch","bundle_id":"com.spotify.client"}`。支持 `application.launch` 和 `application.terminate`；macOS 用 `bundle_id`，Linux 用 `executable`（实际可执行文件的绝对路径）。服务按需启动预编译包随附的独立监听器。 |
+| `system` | 应用示例：`{"type":"system","event":"application.launch","bundle_id":"com.spotify.client"}`；也支持 `application.terminate`。macOS 填 `bundle_id`，Linux 填 `executable`（实际可执行文件的绝对路径）。解锁用 `session.unlock`，唤醒用 `system.wake`，网络恢复用 `network.online`，均只填 `type` 和 `event`，不填应用标识。服务按需启动预编译包随附的独立监听器。 |
 
 `at` 接受 RFC 3339 或不带偏移量的本地日期时间。`trigger.timezone` 可指定 IANA 时区，默认使用本机时区。夏令时回拨时，如果同一个本地时间出现两次，一次性任务必须写明偏移量。夏令时跳过的本地时间不能用于一次性任务，周期任务会跳过该时刻。回拨时，周期任务的两次触发按各自的 UTC 时刻登记。
 
@@ -33,6 +33,12 @@ Webhook 和脚本只接受 `{"source_id":"ready-1","context":{"label":"ready"}}`
 条件和脚本检查都在 `work_dir` 中运行。为可信的可执行文件指定绝对路径，`args` 逐项传入，不经 shell 拼接。服务启动或规则生效后开始检查，默认 `interval_seconds` 为 300、`timeout_seconds` 为 30。两类检查共用 4 个并发槽，槽满就等后续轮询。服务在检查完成后才计算下次检查时间。修改条件事件的工作目录、触发类型、命令或参数会重建基线；如果只改指令或轮询间隔，基线保持不变。触发上下文只作为数据传给 Agent，不能代替 CLI 的权限约束。
 
 `system` 的 `repeat` 事件必须在创建时设 `dedupe_after_finish: true`。`trigger.dedupe` 默认 `occurrence`，也可设为 `day` 并用 `trigger.timezone` 指定时区。`on_start` 默认 `ignore`；只有 macOS 的 `application.launch` 可设为 `today`，用于补登记当天已启动且仍在运行的应用。创建前用 `system capabilities` 核对采集器，创建后用 `event get` 确认 `trigger_status` 为 `listening`。
+
+`session.unlock` 监听真实解锁，亮屏或会话变为活动状态不触发。macOS 使用图形会话中的系统分布式通知；Linux 订阅 systemd-logind 的 `LockedHint` 从 `true` 到 `false`，适用于报告该状态的 GNOME、KDE 本地图形会话，无需 `CAP_NET_ADMIN`。启动时只建立基线，不补历史解锁，也不接受 `on_start: "today"`。`dedupe: "day"` 按事件和配置时区去重，同一天解锁多个会话也只触发一次。
+
+`system.wake` 监听系统睡眠后的恢复，不要求解锁。macOS 使用 `NSWorkspace.didWakeNotification`，Linux 使用 logind 的 `PrepareForSleep` 从睡眠准备到结束的信号周期；Linux 无需桌面，但睡眠操作须经过 logind。仅亮屏、解锁或重新连接 SSH 不触发。支持相同的去重策略，启动时不补历史唤醒，也不接受 `on_start: "today"`。同时配置唤醒和解锁会分别登记执行，内部错过日程处理不受影响。
+
+`network.online` 监听系统网络路径从不可用到可用。macOS 使用 `NWPathMonitor`；Linux 订阅 rtnetlink 网卡、地址和路由通知，以主路由表中的 IPv4/IPv6 默认路由、可用网卡及同族非链路本地地址为在线条件，不依赖桌面或 NetworkManager，无需额外权限。仅配置在自定义策略路由表中的默认路由不在判定范围内。启动时在线、持续在线时切换网卡不触发，不补历史，也不接受 `on_start: "today"`。支持相同的去重策略。它不探测网站，DNS、门户认证或外部服务故障不单独触发。与唤醒、解锁各自登记执行。
 
 可选字段包括 `attempt_timeout_seconds`（默认 1800）、`retry_count`（额外重试次数，默认 3）、`retry_interval_seconds`（默认 300）、`dedupe_after_finish`（仅 `repeat` 可启用）、`queue_policy`（默认 `all`），以及 `notification` 和用于跟进事件的 `parent_execution_id`。通知可用 `{"command":"/Users/example/bin/notify","args":[]}`，可加 `when` 选择状态。配置不接受未知字段或 `null`。
 

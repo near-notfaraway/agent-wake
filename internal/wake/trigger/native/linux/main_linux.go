@@ -12,14 +12,18 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/godbus/dbus/v5"
 	"golang.org/x/sys/unix"
 )
 
-// request replaces the set of watched executables for the next subscription revision.
+// request selects native sources for the next subscription revision.
 type request struct {
 	Version     int              // Wire protocol version.
 	Request     uint64           // Monotonic request identifier.
 	Executables map[string]uint8 // Paths and their launch/exit masks.
+	Unlock      bool             // Whether to subscribe to graphical session unlocks.
+	Wake        bool             // Whether to forward system sleep completion signals.
+	Network     bool             // Whether to forward network restoration transitions.
 }
 
 type message map[string]any
@@ -48,7 +52,7 @@ func main() {
 	}
 }
 
-// run opens one kernel subscription and multiplexes rule commits with native events.
+// run opens the requested native sources and multiplexes rule commits with their events.
 func run(ctx context.Context, out *output) error {
 	if err := checkPrivileges(); err != nil {
 		return err
@@ -57,18 +61,29 @@ func run(ctx context.Context, out *output) error {
 	if err != nil {
 		return fmt.Errorf("read Linux boot identity: %w", err)
 	}
-	conn, err := openConnector()
-	if err != nil {
-		return err
-	}
-	fd := int(conn.Fd())
-	defer conn.Close()
-	defer sendControl(fd, 2, 0)
 	l := lifecycle{uid: uint32(os.Getuid()), boot: strings.TrimSpace(string(boot)), tracked: make(map[int]processIdentity)}
 	requests, events, failed := make(chan request), make(chan processEvent, 128), make(chan error, 1)
 	go readRequests(ctx, requests, failed)
-	go readEvents(ctx, fd, events, failed)
+	var conn *os.File
+	var logind *logindWatch
+	var network *networkWatch
+	networkEvents := make(chan message, 128)
+	defer func() {
+		if conn != nil {
+			_ = sendControl(int(conn.Fd()), 2, 0)
+			conn.Close()
+		}
+		if logind != nil {
+			logind.conn.Close()
+		}
+		if network != nil {
+			network.conn.Close()
+		}
+	}()
+	var loginSignals <-chan *dbus.Signal
+	var loginClosed <-chan struct{}
 	var last uint64
+	var unlock, wake, forwardNetwork bool
 	for {
 		select {
 		case <-ctx.Done():
@@ -79,10 +94,33 @@ func run(ctx context.Context, out *output) error {
 			if !ok {
 				return nil
 			}
-			if req.Version != 1 || req.Request <= last || !validPaths(req.Executables) {
+			if req.Version != 1 || req.Request <= last || (!req.Unlock && !req.Wake && !req.Network && len(req.Executables) == 0) ||
+				(len(req.Executables) != 0 && !validPaths(req.Executables)) {
 				return errors.New("invalid Linux listener subscription")
 			}
 			last = req.Request
+			if len(req.Executables) != 0 && conn == nil {
+				conn, err = openConnector()
+				if err != nil {
+					return err
+				}
+				go readEvents(ctx, int(conn.Fd()), events, failed)
+			}
+			if (req.Unlock || req.Wake) && logind == nil {
+				logind, err = newLogindWatch(ctx, req.Unlock)
+				if err != nil {
+					return fmt.Errorf("listen for logind events: %w", err)
+				}
+				loginSignals, loginClosed = logind.signals, logind.conn.Context().Done()
+			}
+			unlock, wake, forwardNetwork = req.Unlock, req.Wake, req.Network
+			if req.Network && network == nil {
+				network, err = newNetworkWatch()
+				if err != nil {
+					return fmt.Errorf("listen for network events: %w", err)
+				}
+				go network.read(ctx, networkEvents, failed)
+			}
 			if err := l.apply(req.Executables); err != nil {
 				return err
 			}
@@ -92,6 +130,24 @@ func run(ctx context.Context, out *output) error {
 		case ev := <-events:
 			if err := l.observe(ev, out); err != nil {
 				return err
+			}
+		case msg := <-networkEvents:
+			if forwardNetwork {
+				if err := out.emit("observation", msg); err != nil {
+					return err
+				}
+			}
+		case <-loginClosed:
+			return errors.New("logind system bus disconnected")
+		case sig := <-loginSignals:
+			msg, err := logind.observe(ctx, sig)
+			if err != nil {
+				return fmt.Errorf("observe logind event: %w", err)
+			}
+			if msg != nil && ((unlock && msg["event"] == "session.unlock") || (wake && msg["event"] == "system.wake")) {
+				if err := out.emit("observation", msg); err != nil {
+					return err
+				}
 			}
 		}
 	}

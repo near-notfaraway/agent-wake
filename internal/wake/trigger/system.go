@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"runtime"
 	"sync"
 	"time"
 
@@ -90,7 +91,23 @@ func (w *SystemWatch) register(db *store.Store, msg systemSignal, rules map[stri
 	dataFields := map[string]any{
 		"event": msg.Event, "pid": msg.PID, "observed_at": observed, "snapshot": msg.Kind == "snapshot",
 	}
-	if msg.Executable != "" {
+	if msg.Event == config.SessionUnlock || msg.Event == config.SystemWake || msg.Event == config.NetworkOnline {
+		identity = msg.Session
+		delete(dataFields, "pid")
+		dataFields["instance"], dataFields["source"] = instance, "macos.nsworkspace"
+		if msg.Event == config.SessionUnlock {
+			dataFields["session"], dataFields["source"] = msg.Session, "macos.distributed_notification"
+		}
+		if runtime.GOOS == "linux" {
+			dataFields["source"] = "linux.logind"
+		}
+		if msg.Event == config.NetworkOnline {
+			dataFields["source"] = "macos.network"
+			if runtime.GOOS == "linux" {
+				dataFields["source"] = "linux.rtnetlink"
+			}
+		}
+	} else if msg.Executable != "" {
 		identity = msg.Executable
 		dataFields["source"], dataFields["executable"], dataFields["instance"] = "linux.proc_connector", identity, instance
 	} else {
@@ -128,7 +145,11 @@ func (w *SystemWatch) register(db *store.Store, msg systemSignal, rules map[stri
 		}
 		key := fmt.Sprintf("system/%s/%s/%d/%s", msg.Event, identity, msg.PID, instance)
 		if t.Dedupe == "day" {
-			key = fmt.Sprintf("system/%s/%s/%s", msg.Event, identity, day)
+			dayIdentity := identity
+			if msg.Event == config.SessionUnlock {
+				dayIdentity = ""
+			}
+			key = fmt.Sprintf("system/%s/%s/%s", msg.Event, dayIdentity, day)
 		}
 		accepted, err := db.RegisterObserved(rule.event, key, at, data)
 		if err != nil {
@@ -170,10 +191,11 @@ type systemSignal struct {
 	Sequence   uint64  `json:"sequence"`    // Strict message order within this process.
 	Kind       string  `json:"kind"`        // Observation, snapshot item, acknowledgement or fault.
 	Request    uint64  `json:"request"`     // Subscription update associated with the response.
-	Event      string  `json:"event"`       // Normalized application event.
+	Event      string  `json:"event"`       // Normalized native event.
+	Session    string  `json:"session"`     // Session identity for an unlock observation.
 	BundleID   string  `json:"bundle_id"`   // Native Bundle ID.
 	Executable string  `json:"executable"`  // Executable path read from Linux procfs.
-	Instance   string  `json:"instance"`    // Linux process identity with its exec occurrence, when observed.
+	Instance   string  `json:"instance"`    // Process exec identity or unique native occurrence.
 	PID        int     `json:"pid"`         // Native process identifier.
 	LaunchedAt float64 `json:"launched_at"` // Native process launch time in Unix seconds.
 	ObservedAt float64 `json:"observed_at"` // Native callback or snapshot receipt time in Unix seconds.
@@ -181,6 +203,14 @@ type systemSignal struct {
 }
 
 func (s systemSignal) validObservation() bool {
+	if s.Event == config.SessionUnlock || s.Event == config.SystemWake || s.Event == config.NetworkOnline {
+		sessionValid := s.Session != "" && len(s.Session) <= 255
+		if s.Event != config.SessionUnlock {
+			sessionValid = s.Session == ""
+		}
+		return s.Kind == "observation" && s.ObservedAt > 0 && sessionValid &&
+			s.Instance != "" && len(s.Instance) <= 80 && s.PID == 0 && s.BundleID == "" && s.Executable == "" && s.LaunchedAt == 0
+	}
 	if s.PID <= 0 || s.ObservedAt <= 0 || (s.Event != config.ApplicationLaunch && s.Event != config.ApplicationTerminate) {
 		return false
 	}

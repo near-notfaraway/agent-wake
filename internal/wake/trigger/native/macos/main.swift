@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import Network
 
 struct Request: Decodable {
     let version: Int
@@ -8,9 +9,12 @@ struct Request: Decodable {
     let launch: Bool
     let terminate: Bool
     let snapshot: Bool
+    let unlock: Bool?
+    let wake: Bool?
+    let network: Bool?
 }
 
-final class Listener {
+final class Listener: NSObject {
     private let workspace = NSWorkspace.shared
     private let writer = DispatchQueue(label: "agent-wake.system.output")
     private let slots = DispatchSemaphore(value: 128)
@@ -19,6 +23,31 @@ final class Listener {
     private var terminateObserver: NSObjectProtocol?
     private var forwardLaunch = false
     private var launchTimes: [pid_t: Date] = [:]
+    private var forwardUnlock = false
+    private var wakeObserver: NSObjectProtocol?
+    private var networkMonitor: NWPathMonitor?
+    private var networkOnline: Bool?
+
+    private func networkChanged(_ online: Bool) {
+        let restored = networkOnline == false && online
+        networkOnline = online
+        if restored {
+            emit("observation", [
+                "event": "network.online",
+                "instance": UUID().uuidString,
+                "observed_at": Date().timeIntervalSince1970,
+            ])
+        }
+    }
+
+    @objc private func unlocked(_ note: Notification) {
+        emit("observation", [
+            "event": "session.unlock",
+            "session": String(getuid()),
+            "instance": UUID().uuidString,
+            "observed_at": Date().timeIntervalSince1970,
+        ])
+    }
 
     private func emit(_ kind: String, _ fields: [String: Any] = [:]) {
         guard slots.wait(timeout: .now()) == .success else {
@@ -69,7 +98,8 @@ final class Listener {
 
     func apply(_ request: Request) {
         guard request.version == 1, request.request > 0 else { _exit(1) }
-        guard CGSessionCopyCurrentDictionary() != nil else {
+        guard !(request.launch || request.terminate || request.unlock == true || request.wake == true) ||
+                CGSessionCopyCurrentDictionary() != nil else {
             emit("fault", ["reason": "no WindowServer session; run the service as a GUI LaunchAgent"])
             return
         }
@@ -106,6 +136,42 @@ final class Listener {
         if !request.launch && !request.terminate, let observer = launchObserver {
             center.removeObserver(observer)
             launchObserver = nil
+        }
+        let distributed = DistributedNotificationCenter.default()
+        let unlockName = Notification.Name("com.apple.screenIsUnlocked")
+        if request.unlock == true && !forwardUnlock {
+            distributed.addObserver(self, selector: #selector(unlocked(_:)), name: unlockName,
+                                    object: nil, suspensionBehavior: .deliverImmediately)
+        } else if request.unlock != true && forwardUnlock {
+            distributed.removeObserver(self, name: unlockName, object: nil)
+        }
+        forwardUnlock = request.unlock == true
+        if request.wake == true && wakeObserver == nil {
+            wakeObserver = center.addObserver(forName: NSWorkspace.didWakeNotification,
+                                               object: nil, queue: .main) { _ in
+                self.emit("observation", [
+                    "event": "system.wake",
+                    "instance": UUID().uuidString,
+                    "observed_at": Date().timeIntervalSince1970,
+                ])
+            }
+        } else if request.wake != true, let observer = wakeObserver {
+            center.removeObserver(observer)
+            wakeObserver = nil
+        }
+        if request.network == true && networkMonitor == nil {
+            let monitor = NWPathMonitor()
+            networkMonitor = monitor
+            networkOnline = nil
+            monitor.pathUpdateHandler = { [weak self, weak monitor] path in
+                guard let self = self, let monitor = monitor, self.networkMonitor === monitor else { return }
+                self.networkChanged(path.status == .satisfied)
+            }
+            monitor.start(queue: .main)
+        } else if request.network != true, let monitor = networkMonitor {
+            monitor.cancel()
+            networkMonitor = nil
+            networkOnline = nil
         }
         if request.snapshot {
             for app in workspace.runningApplications {

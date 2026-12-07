@@ -14,7 +14,7 @@ make release  # 为本机系统与架构构建预编译包
 
 `make install` 将二进制安装到 `GOBIN`，未设置时使用 `$(go env GOPATH)/bin`（通常为 `~/go/bin`）。将安装目录加入 `PATH` 后，使用指南中的 `./agent-wake` 可改为 `agent-wake`。安装不会注册或启动服务。
 
-在 macOS 或 Linux 上开发或验证系统应用事件时，运行 `make build` 会在同一目录生成 `agent-wake-system-listener`。从该目录运行 `./agent-wake`，用 `system capabilities` 查看监听状态。Linux 上填写应用的实际可执行文件路径，可用 `readlink -f` 获取。旧内核可能拒绝普通用户订阅。如果管理员确认需要 `CAP_NET_ADMIN`，只给归管理员所有、普通用户不可写的采集器二进制授权。服务和 Agent 仍以普通用户身份运行。
+在 macOS 或 Linux 上开发或验证系统事件时，运行 `make build` 会在同一目录生成 `agent-wake-system-listener`。从该目录运行 `./agent-wake`，用 `system capabilities` 查看监听状态。Linux 应用事件填写实际可执行文件路径，可用 `readlink -f` 获取。旧内核可能拒绝普通用户订阅应用事件。如果管理员确认需要 `CAP_NET_ADMIN`，只给归管理员所有、普通用户不可写的采集器二进制授权。解锁、唤醒和网络恢复事件不需要该权限，平台条件见[使用指南](usage.md)。服务和 Agent 仍以普通用户身份运行。
 
 在本机运行 `make release`，会把对应平台的安装包和 `checksums.txt` 写入 `dist/`。每个包都包含 `agent-wake` 和该平台的独立监听器。CGO 构建需要目标平台的原生环境，macOS 还需要 Swift 编译器。`dist/` 不纳入 Git。
 
