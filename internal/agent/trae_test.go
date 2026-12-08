@@ -32,7 +32,7 @@ func emit(line string) string { return "printf '%s\\n' '" + line + "'\n" }
 
 func TestTRAERun(t *testing.T) {
 	Convey("TRAE runs a configured attempt and classifies its outcome", t, func() {
-		Convey("Passes options and the prompt without rewriting them", func() { checkTRAEInvocation(t) })
+		Convey("Preserves task input and appends the final result contract", func() { checkTRAEInvocation(t) })
 		Convey("Classifies terminal events and structured results", func() { checkTRAEResults(t) })
 		Convey("Rejects truncated output", func() { checkTRAERejectsTruncatedOutput(t) })
 		Convey("Rejects invalid configuration", func() { checkTRAEInvalidConfig(t) })
@@ -62,9 +62,11 @@ cat > received
 		t.Fatalf("unexpected outcome: %s (%s)", out.Status, out.Reason)
 	}
 	got, err := os.ReadFile(filepath.Join(workdir, "received"))
-	if err != nil || string(got) != prompt {
-		t.Fatal("prompt was not delivered verbatim on stdin")
-	}
+	So(err, ShouldBeNil)
+	So(string(got), ShouldStartWith, prompt+"\n\n")
+	So(string(got), ShouldContainSubstring, "return only a JSON object")
+	So(string(got), ShouldContainSubstring, "non-empty summary")
+	So(string(got), ShouldEndWith, resultSchema)
 	assertSchemaRemoved(t, workdir)
 
 	bin = fixture(t, `
@@ -105,18 +107,18 @@ func checkTRAEResults(t *testing.T) {
 		{"recognizable permission error", "", `printf '%s\n' 'Error: Permission denied (os error 13)' >&2; exit 1`, NeedsUser},
 		{"unrecognized auth-looking prose", "", `printf '%s\n' 'maybe authentication or permission?' >&2; exit 1`, Unknown},
 		{"missing terminal", emit(okMessage), "", Unknown},
-		{"missing result", emit(done), "", Unknown},
+		{"missing result", emit(done), "", Failed},
 		{"error event contradicts success", emit(okMessage) + emit(`{"type":"error"}`) + emit(done), "", Unknown},
-		{"malformed result", emit(message(`not JSON`)) + emit(done), "", Unknown},
+		{"malformed result", emit(message(`not JSON`)) + emit(done), "", Failed},
 		{"malformed event", emit(okMessage) + emit(`broken`) + emit(done), "", Unknown},
 		{"message after terminal", emit(done) + emit(okMessage), "", Unknown},
 		{"conflicting terminal", emit(okMessage) + emit(done) + emit(turnError), "", Unknown},
-		{"unknown status", emit(message(`{"status":"other","summary":"x","artifacts":[]}`)) + emit(done), "", Unknown},
-		{"empty summary", emit(message(`{"status":"completed","summary":" ","artifacts":[]}`)) + emit(done), "", Unknown},
-		{"null artifacts", emit(message(`{"status":"completed","summary":"x","artifacts":null}`)) + emit(done), "", Unknown},
-		{"null artifact element", emit(message(`{"status":"completed","summary":"x","artifacts":[null]}`)) + emit(done), "", Unknown},
-		{"extra result field", emit(message(`{"status":"completed","summary":"x","artifacts":[],"extra":true}`)) + emit(done), "", Unknown},
-		{"last message wins", emit(okMessage) + emit(message(`not JSON`)) + emit(done), "", Unknown},
+		{"unknown status", emit(message(`{"status":"other","summary":"x","artifacts":[]}`)) + emit(done), "", Failed},
+		{"empty summary", emit(message(`{"status":"completed","summary":" ","artifacts":[]}`)) + emit(done), "", Failed},
+		{"null artifacts", emit(message(`{"status":"completed","summary":"x","artifacts":null}`)) + emit(done), "", Failed},
+		{"null artifact element", emit(message(`{"status":"completed","summary":"x","artifacts":[null]}`)) + emit(done), "", Failed},
+		{"extra result field", emit(message(`{"status":"completed","summary":"x","artifacts":[],"extra":true}`)) + emit(done), "", Failed},
+		{"last message wins", emit(okMessage) + emit(message(`not JSON`)) + emit(done), "", Failed},
 		{"progress and forward-compatible events", emit(message(`working`)) + emit(`{"type":"future.event"}`) + emit(okMessage) + emit(done), "", Completed},
 	}
 	for _, tt := range tests {

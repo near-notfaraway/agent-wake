@@ -28,7 +28,7 @@ func (c Claude) Run(ctx context.Context, workdir, prompt string) Outcome {
 	if c.ConfigDir != "" {
 		cmd.Env = append(cmd.Environ(), "CLAUDE_CONFIG_DIR="+c.ConfigDir)
 	}
-	stdout, stderr, err := runCommand(cmd, prompt)
+	stdout, stderr, err := runCommand(cmd, prompt+resultInstructions)
 	if out, stopped := interruption(ctx); stopped {
 		return out
 	}
@@ -99,7 +99,7 @@ func (c Claude) Run(ctx context.Context, workdir, prompt string) Outcome {
 		return outcome(Unknown, "claude_process_unverified")
 	}
 	result := readResult(string(terminal.StructuredOutput), "claude_result_invalid")
-	if result.Status == Unknown && denied {
+	if result.Reason != "" && denied {
 		return outcome(NeedsUser, "claude_permission_denied")
 	}
 	return result

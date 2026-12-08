@@ -36,7 +36,7 @@ func (c Codex) Run(ctx context.Context, workdir, prompt string) Outcome {
 	if c.Home != "" {
 		cmd.Env = append(cmd.Environ(), "CODEX_HOME="+c.Home)
 	}
-	stdout, stderr, err := runCommand(cmd, prompt)
+	stdout, stderr, err := runCommand(cmd, prompt+resultInstructions)
 	if out, stopped := interruption(ctx); stopped {
 		return out
 	}
@@ -57,7 +57,7 @@ func (c Codex) Run(ctx context.Context, workdir, prompt string) Outcome {
 	if events.terminal == "turn.completed" && cmd.ProcessState.Success() && err == nil {
 		// Codex can emit a top-level error before recovering and completing the turn.
 		result = readResult(events.message, "codex_result_invalid")
-		if result.Status != Unknown {
+		if result.Reason == "" {
 			return result
 		}
 	}

@@ -414,31 +414,91 @@ func TestRegisterCandidate(t *testing.T) {
 }
 
 func TestStoreFinishAttempt(t *testing.T) {
-	Convey("Finishing an attempt rolls back if its notification cannot be enqueued", t, func() {
-		db := testStore(t)
-		defer db.Close()
-		now := time.Now()
-		_, id := notificationFixture(t, db, now, "/usr/bin/true")
-		_, err := db.db.Exec(`CREATE TRIGGER reject_notification BEFORE INSERT ON notifications
+	Convey("Finishing attempts persists retries and final notifications atomically", t, func() {
+		Convey("Invalid results retry without notifications until the final attempt", func() {
+			for _, finalStatus := range []AttemptStatus{StatusFailed, StatusCompleted} {
+				db := testStore(t)
+				defer db.Close()
+				now := time.Now().UTC()
+				cfg := conditionConfig(t)
+				cfg.RetryCount, cfg.RetryIntervalSeconds = 2, 1
+				cfg.Notification = &config.NotificationConfig{When: []string{"completed", "failed"},
+					CommandConfig: config.CommandConfig{Command: "/usr/bin/true", TimeoutSeconds: 1}}
+				event, err := createTestEvent(db, cfg)
+				So(err, ShouldBeNil)
+				accepted, err := db.RegisterObserved(event, "invalid-result", now, nil)
+				So(err, ShouldBeNil)
+				So(accepted, ShouldBeTrue)
+				var id string
+				for number := 1; number <= 3; number++ {
+					nextID, err := db.BeginAttempt(now, "boot")
+					So(err, ShouldBeNil)
+					if number == 1 {
+						id = nextID
+					}
+					So(nextID, ShouldEqual, id)
+					out := Result{Status: StatusFailed, Reason: "trae_result_invalid"}
+					if number == 3 && finalStatus == StatusCompleted {
+						out = Result{Status: StatusCompleted, Summary: "valid reminder", Artifacts: []string{}}
+					}
+					So(db.FinishAttempt(id, now, out), ShouldBeNil)
+					detail, err := db.GetExecution(context.Background(), id)
+					So(err, ShouldBeNil)
+					So(detail.Attempts, ShouldHaveLength, number)
+					if number < 3 {
+						So(detail.Status, ShouldEqual, "retry_wait")
+						So(detail.Notifications, ShouldBeEmpty)
+						_, err = db.NextNotification(context.Background(), now)
+						So(errors.Is(err, sql.ErrNoRows), ShouldBeTrue)
+						now = *detail.RetryAt
+						continue
+					}
+					So(detail.Status, ShouldEqual, string(finalStatus))
+					So(detail.Notifications, ShouldHaveLength, 1)
+					So(detail.Notifications[0].Attempt, ShouldEqual, 3)
+					pending, err := db.NextNotification(context.Background(), now)
+					So(err, ShouldBeNil)
+					var payload struct {
+						Status  string `json:"status"`
+						Summary string `json:"summary"`
+					}
+					So(json.Unmarshal(pending.Payload, &payload), ShouldBeNil)
+					So(payload.Status, ShouldEqual, string(finalStatus))
+					if finalStatus == StatusFailed {
+						So(payload.Summary, ShouldContainSubstring, "trae_result_invalid")
+						So(payload.Summary, ShouldContainSubstring, "3 attempt(s)")
+					} else {
+						So(payload.Summary, ShouldEqual, "valid reminder")
+					}
+				}
+			}
+		})
+		Convey("Finishing an attempt rolls back if its notification cannot be enqueued", func() {
+			db := testStore(t)
+			defer db.Close()
+			now := time.Now()
+			_, id := notificationFixture(t, db, now, "/usr/bin/true")
+			_, err := db.db.Exec(`CREATE TRIGGER reject_notification BEFORE INSERT ON notifications
 			BEGIN SELECT RAISE(ABORT,'notification rollback'); END`)
-		So(err, ShouldBeNil)
-		out := Result{Status: StatusCompleted, Summary: "saved", Artifacts: []string{"fixture.txt"}}
-		So(db.FinishAttempt(id, now, out), ShouldNotBeNil)
-		detail, err := db.GetExecution(context.Background(), id)
-		So(err, ShouldBeNil)
-		So(detail.Status, ShouldEqual, "running")
-		So(detail.Attempts, ShouldHaveLength, 1)
-		So(detail.Attempts[0].FinishedAt, ShouldBeNil)
-		So(detail.Notifications, ShouldBeEmpty)
+			So(err, ShouldBeNil)
+			out := Result{Status: StatusCompleted, Summary: "saved", Artifacts: []string{"fixture.txt"}}
+			So(db.FinishAttempt(id, now, out), ShouldNotBeNil)
+			detail, err := db.GetExecution(context.Background(), id)
+			So(err, ShouldBeNil)
+			So(detail.Status, ShouldEqual, "running")
+			So(detail.Attempts, ShouldHaveLength, 1)
+			So(detail.Attempts[0].FinishedAt, ShouldBeNil)
+			So(detail.Notifications, ShouldBeEmpty)
 
-		_, err = db.db.Exec(`DROP TRIGGER reject_notification`)
-		So(err, ShouldBeNil)
-		So(db.FinishAttempt(id, now, out), ShouldBeNil)
-		detail, err = db.GetExecution(context.Background(), id)
-		So(err, ShouldBeNil)
-		So(detail.Status, ShouldEqual, "completed")
-		So(detail.Attempts, ShouldHaveLength, 1)
-		So(detail.Notifications, ShouldHaveLength, 1)
+			_, err = db.db.Exec(`DROP TRIGGER reject_notification`)
+			So(err, ShouldBeNil)
+			So(db.FinishAttempt(id, now, out), ShouldBeNil)
+			detail, err = db.GetExecution(context.Background(), id)
+			So(err, ShouldBeNil)
+			So(detail.Status, ShouldEqual, "completed")
+			So(detail.Attempts, ShouldHaveLength, 1)
+			So(detail.Notifications, ShouldHaveLength, 1)
+		})
 	})
 }
 

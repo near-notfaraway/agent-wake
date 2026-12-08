@@ -104,14 +104,14 @@ func TestReadResult(t *testing.T) {
 		So(readResult(`{"status":"completed","summary":" x ","artifacts":["a",""]}`, "invalid"),
 			ShouldResemble, Outcome{Status: Completed, Summary: " x ", Artifacts: []string{"a", ""}})
 		for _, data := range []string{
-			`null`, `{}`, `{"status":"canceled","summary":"x","artifacts":[]}`,
+			`Please review Personal OS this week.`, `null`, `{}`, `{"status":"canceled","summary":"x","artifacts":[]}`,
 			`{"status":"completed","summary":" ","artifacts":[]}`,
 			`{"status":"completed","summary":"x","artifacts":null}`,
 			`{"status":"completed","summary":"x","artifacts":[null]}`,
 			`{"status":"completed","summary":"x","artifacts":[],"extra":1}`,
 			`{"status":"completed","summary":"x","artifacts":[]} {}`,
 		} {
-			So(readResult(data, "invalid"), ShouldResemble, outcome(Unknown, "invalid"))
+			So(readResult(data, "invalid"), ShouldResemble, outcome(Failed, "invalid"))
 		}
 	})
 }

@@ -36,7 +36,7 @@ func (t TRAE) Run(ctx context.Context, workdir, prompt string) Outcome {
 	if t.Home != "" {
 		cmd.Env = append(cmd.Environ(), "TRAE_HOME="+t.Home)
 	}
-	stdout, stderr, err := runCommand(cmd, prompt)
+	stdout, stderr, err := runCommand(cmd, prompt+resultInstructions)
 	// Cancellation takes precedence even if the child already printed a result.
 	if out, interrupted := interruption(ctx); interrupted {
 		return out

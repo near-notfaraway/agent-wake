@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"time"
 
@@ -38,6 +39,12 @@ func enqueueNotification(tx *sql.Tx, cfg config.Config, executionID string, numb
 		return err
 	}
 	payload.ExecutionID, payload.Status, payload.Summary, payload.Artifacts = executionID, status, out.Summary, out.Artifacts
+	if payload.Summary == "" && (status == "failed" || status == "unknown") {
+		payload.Summary = fmt.Sprintf("Agent execution %s after %d attempt(s).", status, number)
+		if out.Reason != "" {
+			payload.Summary += " Reason: " + out.Reason
+		}
+	}
 	if payload.Artifacts == nil {
 		payload.Artifacts = []string{}
 	}

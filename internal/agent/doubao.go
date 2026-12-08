@@ -23,7 +23,7 @@ func (d Doubao) Run(ctx context.Context, workdir, prompt string) Outcome {
 	if !filepath.IsAbs(d.Path) || !filepath.IsAbs(workdir) {
 		return outcome(NeedsUser, "absolute_paths_required")
 	}
-	prompt += "\n\nWhen the task ends, return only a JSON object matching this schema, without Markdown:\n" + resultSchema
+	prompt += resultInstructions
 	if len(prompt) > 1<<20 || !utf8.ValidString(prompt) || utf8.RuneCountInString(prompt) > 262144 {
 		return outcome(NeedsUser, "doubao_prompt_invalid")
 	}
@@ -71,7 +71,7 @@ func (d Doubao) Run(ctx context.Context, workdir, prompt string) Outcome {
 		return outcome(Unknown, "doubao_terminal_unverified")
 	}
 	if terminal.Result.Type != "text" {
-		return outcome(Unknown, "doubao_result_invalid")
+		return outcome(Failed, "doubao_result_invalid")
 	}
 	return readResult(terminal.Result.Content, "doubao_result_invalid")
 }

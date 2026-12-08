@@ -21,7 +21,8 @@ func TestDoubaoRun(t *testing.T) {
 			{"successful task", doubaoResult, "", Completed},
 			{"task reports failure", strings.Replace(doubaoResult, "completed", "failed", 1), "", Failed},
 			{"task asks the user", strings.Replace(doubaoResult, "completed", "needs_user", 1), "", NeedsUser},
-			{"invalid task result", strings.Replace(doubaoResult, "completed", "running", 1), "", Unknown},
+			{"invalid task result", strings.Replace(doubaoResult, "completed", "running", 1), "", Failed},
+			{"non-text task result", strings.Replace(doubaoResult, `"type":"text"`, `"type":"image"`, 1), "", Failed},
 			{"CLI reports failure", `{"type":"result","subtype":"error","is_error":true}`, "exit 1", Failed},
 			{"missing error flag", strings.Replace(doubaoResult, `"is_error":false,`, "", 1), "", Unknown},
 			{"nonzero exit contradicts success", doubaoResult, "exit 1", Unknown},
@@ -41,10 +42,15 @@ printf '%s\n' 'diagnostic' >&2
 				dir := t.TempDir()
 				got := (Doubao{Path: fixture(t, body+tc.tail+"\n")}).Run(context.Background(), dir, "task input")
 				So(got.Status, ShouldEqual, tc.want)
+				if got.Reason != "" {
+					So(got.Summary, ShouldBeEmpty)
+					So(got.Artifacts, ShouldBeNil)
+				}
 				raw, err := os.ReadFile(filepath.Join(dir, "prompt"))
 				So(err, ShouldBeNil)
 				So(string(raw), ShouldContainSubstring, "task input")
 				So(string(raw), ShouldContainSubstring, "artifacts")
+				So(string(raw), ShouldContainSubstring, "non-empty summary")
 			})
 		}
 		Convey("rejects invalid and oversized prompts before starting", func() {

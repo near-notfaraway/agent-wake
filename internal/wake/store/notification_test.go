@@ -29,6 +29,31 @@ func notificationFixture(t *testing.T, db *Store, now time.Time, command string)
 
 func TestEnqueueNotification(t *testing.T) {
 	Convey("Only selected terminal outcomes enter the outbox with a stable payload", t, func() {
+		Convey("Adapter failures report the final status, reason and attempt count", func() {
+			for _, status := range []string{"failed", "unknown"} {
+				db := testStore(t)
+				defer db.Close()
+				now := time.Now()
+				cfg, id := notificationFixture(t, db, now, "/usr/bin/true")
+				cfg.Notification.When = []string{status}
+				So(transact(db.db, func(tx *sql.Tx) error {
+					return enqueueNotification(tx, cfg, id, 1, now, status, Result{Reason: "trae_result_invalid"})
+				}), ShouldBeNil)
+				pending, err := db.NextNotification(context.Background(), now)
+				So(err, ShouldBeNil)
+				var payload struct {
+					Status    string   `json:"status"`
+					Summary   string   `json:"summary"`
+					Artifacts []string `json:"artifacts"`
+				}
+				So(json.Unmarshal(pending.Payload, &payload), ShouldBeNil)
+				So(payload.Status, ShouldEqual, status)
+				So(payload.Summary, ShouldContainSubstring, status)
+				So(payload.Summary, ShouldContainSubstring, "1 attempt(s)")
+				So(payload.Summary, ShouldContainSubstring, "trae_result_invalid")
+				So(payload.Artifacts, ShouldResemble, []string{})
+			}
+		})
 		db := testStore(t)
 		defer db.Close()
 		now := time.Now()

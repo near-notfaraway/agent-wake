@@ -30,7 +30,8 @@ func TestCodexRun(t *testing.T) {
 				emit(`{"type":"item.completed","item":{"type":"agent_message","text":"working"}}`) +
 					emit(`{"type":"item.completed","item":{"type":"error","message":"warning"}}`) + emit(okMessage) + emit(done), "", Completed},
 			{"structured task needs user", emit(`{"type":"item.completed","item":{"type":"agent_message","text":"{\"status\":\"needs_user\",\"summary\":\"fixture input needed\",\"artifacts\":[]}"}}`) + emit(done), "", NeedsUser},
-			{"tool item alone is not a task result", emit(`{"type":"item.completed","item":{"type":"command_execution","status":"completed","exit_code":0}}`) + emit(done), "", Unknown},
+			{"tool item alone is not a task result", emit(`{"type":"item.completed","item":{"type":"command_execution","status":"completed","exit_code":0}}`) + emit(done), "", Failed},
+			{"malformed final result", emit(`{"type":"item.completed","item":{"type":"agent_message","text":"plain reminder"}}`) + emit(done), "", Failed},
 			{"message without terminal is unknown", emit(okMessage), "exit 1", Unknown},
 			{"recovers after a stream interruption", emit(`{"type":"error","message":"stream disconnected before completion"}`) + emit(okMessage) + emit(done), "", Completed},
 			{"successful output overrides an earlier auth diagnostic", emit(`{"type":"error","message":"unexpected status 401 Unauthorized: fixture"}`) + emit(okMessage) + emit(done), "", Completed},
@@ -45,7 +46,7 @@ func TestCodexRun(t *testing.T) {
 			{"unexpected signal overrides complete output", emit(okMessage) + emit(done), "kill -TERM $$", Unknown},
 			{"pinned HTTP error shape needs user", emit(`{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: missing credentials"}}`), "exit 1", NeedsUser},
 			{"untrusted work directory needs user", "", `printf '%s\n' 'Not inside a trusted directory and --skip-git-repo-check was not specified.' >&2; exit 1`, NeedsUser},
-			{"an auth-looking task message is not a native error", emit(`{"type":"item.completed","item":{"type":"agent_message","text":"unexpected status 401 Unauthorized: fixture prose"}}`) + emit(done), "", Unknown},
+			{"an auth-looking task message is not a native error", emit(`{"type":"item.completed","item":{"type":"agent_message","text":"unexpected status 401 Unauthorized: fixture prose"}}`) + emit(done), "", Failed},
 			{"duplicate terminal", emit(okMessage) + emit(done) + emit(done), "", Unknown},
 		} {
 			Convey(tt.name, func() {
@@ -73,11 +74,15 @@ cat > prompt
 			got := (Codex{Path: bin, Home: home}).Run(context.Background(), dir, prompt)
 			So(got.Status, ShouldEqual, Completed)
 			So(got.Artifacts, ShouldResemble, []string{"report"})
-			for file, want := range map[string]string{"home": home, "prompt": prompt} {
-				raw, err := os.ReadFile(filepath.Join(dir, file))
-				So(err, ShouldBeNil)
-				So(string(raw), ShouldEqual, want)
-			}
+			raw, err := os.ReadFile(filepath.Join(dir, "home"))
+			So(err, ShouldBeNil)
+			So(string(raw), ShouldEqual, home)
+			raw, err = os.ReadFile(filepath.Join(dir, "prompt"))
+			So(err, ShouldBeNil)
+			So(string(raw), ShouldStartWith, prompt+"\n\n")
+			So(string(raw), ShouldContainSubstring, "return only a JSON object")
+			So(string(raw), ShouldContainSubstring, "non-empty summary")
+			So(string(raw), ShouldEndWith, resultSchema)
 			assertSchemaRemoved(t, dir)
 		})
 	})

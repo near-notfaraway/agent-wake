@@ -62,6 +62,10 @@ JSON
 
 未配置通知时不发送。配置后，默认在任务完成、重试耗尽（包括结果不明）或需要用户处理时发送。可用 `when` 选择 `completed`、`failed`、`unknown`、`needs_user` 或 `canceled`。
 
+适配器负责校验最终 JSON。CLI 正常结束但结果格式不合格时按失败重试，不向通知方传递不合格的摘要或产物；等待重试时不发送通知。重试耗尽后，没有有效任务摘要的通知会补上最终状态、尝试次数和原因。
+
+需要收到此类失败提醒时，`when` 应包含 `failed`；同时关注无法确认 CLI 终态的情况时，加入 `unknown`，或省略 `when` 使用默认状态。
+
 通知命令从标准输入读取 `notification_id`、`event_id`、`execution_id`、`status`、`summary`、`artifacts`。退出码为 0 表示成功；非零退出或超时只重试通知，间隔 5 分钟，最多重试 3 次。默认超时 30 秒，可用 `notification.timeout_seconds` 修改。如果服务在发送成功后、保存结果前异常退出，通知可能重复发送，接收方应按 `notification_id` 去重。
 
 显式创建跟进事件时设置 `parent_execution_id`。服务把原事件 ID、原执行 ID 以及创建时已有的摘要和产物引用保存为快照，并传给跟进任务。跟进有独立的触发规则，修改、暂停或取消它不会改变原执行。

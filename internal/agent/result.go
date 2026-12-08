@@ -40,6 +40,9 @@ const resultSchema = `{
   "additionalProperties": false
 }`
 
+const resultInstructions = "\n\nWhen the task ends, return only a JSON object matching this schema, without Markdown. " +
+	"Put the task result in a non-empty summary and use an empty artifacts array if there are no artifacts:\n" + resultSchema
+
 func writeSchema(runner string) (string, Outcome) {
 	schema, err := os.CreateTemp("", "agent-wake-"+runner+"-schema-*.json")
 	if err != nil {
@@ -138,7 +141,7 @@ func readEvents(data []byte) (turnEvents, bool) {
 
 // readResult validates the Agent's structured payload before accepting it.
 func readResult(message, invalidReason string) Outcome {
-	bad := outcome(Unknown, invalidReason)
+	bad := outcome(Failed, invalidReason)
 	// result uses pointers to distinguish null artifact entries from strings.
 	var result struct {
 		Status    Status    `json:"status"`

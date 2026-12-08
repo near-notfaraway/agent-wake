@@ -34,7 +34,7 @@ func TestClaudeRun(t *testing.T) {
 		}{
 			{"progress then result", emit(`{"type":"assistant","message":{"content":[{"type":"text","text":"working"}]}}`) + emit(claudeResult), "", Completed},
 			{"structured task failure", emit(`{"type":"result","subtype":"success","is_error":false,"structured_output":{"status":"failed","summary":"fixture failed","artifacts":[]}}`), "", Failed},
-			{"structured result missing", emit(`{"type":"result","subtype":"success","is_error":false,"result":"{\"status\":\"completed\",\"summary\":\"plain text\",\"artifacts\":[]}"}`), "", Unknown},
+			{"structured result missing", emit(`{"type":"result","subtype":"success","is_error":false,"result":"{\"status\":\"completed\",\"summary\":\"plain text\",\"artifacts\":[]}"}`), "", Failed},
 			{"is_error missing", emit(`{"type":"result","subtype":"success","structured_output":{"status":"completed","summary":"ok","artifacts":[]}}`), "", Unknown},
 			{"progress only", emit(`{"type":"assistant","message":{"content":[{"type":"text","text":"working"}]}}`), "", Unknown},
 			{"incomplete output cannot win", emit(claudeResult) + emit(`{"type":`), "", Unknown},
@@ -70,11 +70,17 @@ cat > prompt
 `+emit(claudeResult))
 			got := (Claude{Path: bin, ConfigDir: config}).Run(context.Background(), dir, "--fixture $HOME\n")
 			So(got.Status, ShouldEqual, Completed)
-			for file, want := range map[string]string{"config": config, "prompt": "--fixture $HOME\n", "schema": resultSchema} {
+			for file, want := range map[string]string{"config": config, "schema": resultSchema} {
 				raw, err := os.ReadFile(filepath.Join(dir, file))
 				So(err, ShouldBeNil)
 				So(string(raw), ShouldEqual, want)
 			}
+			raw, err := os.ReadFile(filepath.Join(dir, "prompt"))
+			So(err, ShouldBeNil)
+			So(string(raw), ShouldStartWith, "--fixture $HOME\n\n\n")
+			So(string(raw), ShouldContainSubstring, "return only a JSON object")
+			So(string(raw), ShouldContainSubstring, "non-empty summary")
+			So(string(raw), ShouldEndWith, resultSchema)
 		})
 		Convey("cancellation and timeout override results and wait for the child", func() {
 			for _, after := range []time.Duration{0, time.Second} {
